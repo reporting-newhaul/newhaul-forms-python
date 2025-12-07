@@ -1,0 +1,197 @@
+# MYOSH API Framework - Git Ignore
+# Created: 2025-06-09
+
+# ===========================================
+# SENSITIVE CONFIGURATION FILES
+# ===========================================
+# Never commit API credentials or sensitive config
+src/config.php
+config.php
+.env
+.env.local
+.env.production
+
+# ===========================================
+# LOGS AND TEMPORARY FILES
+# ===========================================
+# API request/response logs
+logs/
+*.log
+log/
+temp/
+tmp/
+
+# ===========================================
+# PHP SPECIFIC
+# ===========================================
+# Composer dependencies
+vendor/
+composer.lock
+composer.phar
+
+# PHP temporary files
+*.tmp
+*.temp
+.phpunit.result.cache
+
+# ===========================================
+# IDE AND EDITOR FILES
+# ===========================================
+# Visual Studio Code
+.vscode/
+*.code-workspace
+
+# PhpStorm / IntelliJ
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# Sublime Text
+*.sublime-project
+*.sublime-workspace
+
+# Vim
+*.swp
+*.swo
+*~
+
+# Emacs
+*~
+\#*\#
+/.emacs.desktop
+/.emacs.desktop.lock
+*.elc
+
+# ===========================================
+# OPERATING SYSTEM FILES
+# ===========================================
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.cab
+*.msi
+*.msm
+*.msp
+*.lnk
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+._*
+.DocumentRevisions-V100
+.fseventsd
+.Spotlight-V100
+.TemporaryItems
+.Trashes
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+
+# Linux
+*~
+.fuse_hidden*
+.directory
+.Trash-*
+.nfs*
+
+# ===========================================
+# DEVELOPMENT AND TESTING
+# ===========================================
+# Test files and debugging
+test_*.php
+debug_*.php
+simple_test.php
+temp_*.php
+scratch.php
+
+# PHPUnit
+phpunit.xml
+.phpunit.result.cache
+tests/_output/
+tests/_support/_generated/
+
+# Coverage reports
+coverage/
+clover.xml
+
+# ===========================================
+# BACKUP AND ARCHIVE FILES
+# ===========================================
+*.bak
+*.backup
+*.old
+*.orig
+*.save
+*.zip
+*.tar
+*.tar.gz
+*.rar
+
+# ===========================================
+# DOCUMENTATION BUILDS
+# ===========================================
+# Generated documentation
+docs/_build/
+docs/build/
+site/
+
+# ===========================================
+# MYOSH SPECIFIC
+# ===========================================
+# API response cache (if implemented)
+cache/
+api_cache/
+
+# Local development overrides
+config.local.php
+local_config.php
+
+# Sample/example data files
+sample_data/
+examples/data/
+
+# ===========================================
+# SECURITY
+# ===========================================
+# SSL certificates and keys
+*.pem
+*.key
+*.crt
+*.csr
+*.p12
+*.pfx
+
+# SSH keys
+id_rsa
+id_dsa
+id_ecdsa
+id_ed25519
+
+# ===========================================
+# MISC
+# ===========================================
+# Node modules (if using any JS tools)
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Package files
+*.7z
+*.dmg
+*.gz
+*.iso
+*.jar
+*.rar
+*.tar
+*.zip
+
+# Runtime data
+pids
+*.pid
+*.seed
+*.pid.lock 

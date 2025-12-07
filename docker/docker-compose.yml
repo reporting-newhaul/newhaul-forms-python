@@ -1,0 +1,134 @@
+# =============================================================================
+# Form Builder - Docker Compose Configuration
+# Created: 2025-12-07
+# Description: Single container deployment with nginx reverse proxy
+# =============================================================================
+
+version: '3.8'
+
+services:
+  # ==========================================================================
+  # Form Builder Application
+  # ==========================================================================
+  formbuilder:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: formbuilder-app
+    restart: unless-stopped
+    environment:
+      - DJANGO_SETTINGS_MODULE=formbuilder.settings.production
+      - SECRET_KEY=${SECRET_KEY:-change-me-in-production}
+      - DEBUG=False
+      - ALLOWED_HOSTS=${ALLOWED_HOSTS:-localhost,127.0.0.1}
+      - DB_HOST=${DB_HOST:-db}
+      - DB_PORT=${DB_PORT:-3306}
+      - DB_NAME=${DB_NAME:-formbuilder}
+      - DB_USER=${DB_USER:-formbuilder}
+      - DB_PASSWORD=${DB_PASSWORD:-formbuilder_password}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
+      - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-http://localhost}
+      - CSRF_TRUSTED_ORIGINS=${CSRF_TRUSTED_ORIGINS:-http://localhost}
+    volumes:
+      - uploads_data:/app/uploads
+      - static_data:/app/staticfiles
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - formbuilder-network
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # ==========================================================================
+  # Nginx Reverse Proxy
+  # ==========================================================================
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: formbuilder-nginx
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+      - static_data:/var/www/static:ro
+      - uploads_data:/var/www/uploads:ro
+    depends_on:
+      - formbuilder
+    networks:
+      - formbuilder-network
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost/health/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ==========================================================================
+  # MySQL Database
+  # ==========================================================================
+  db:
+    image: mysql:8.0
+    container_name: formbuilder-db
+    restart: unless-stopped
+    environment:
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD:-root_password}
+      - MYSQL_DATABASE=${DB_NAME:-formbuilder}
+      - MYSQL_USER=${DB_USER:-formbuilder}
+      - MYSQL_PASSWORD=${DB_PASSWORD:-formbuilder_password}
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    networks:
+      - formbuilder-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-root_password}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ==========================================================================
+  # Redis Cache
+  # ==========================================================================
+  redis:
+    image: redis:7-alpine
+    container_name: formbuilder-redis
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    networks:
+      - formbuilder-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+# ==========================================================================
+# Networks
+# ==========================================================================
+networks:
+  formbuilder-network:
+    driver: bridge
+
+# ==========================================================================
+# Volumes
+# ==========================================================================
+volumes:
+  mysql_data:
+    driver: local
+  redis_data:
+    driver: local
+  uploads_data:
+    driver: local
+  static_data:
+    driver: local

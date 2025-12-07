@@ -1,0 +1,354 @@
+# =============================================================================
+# Form Builder - Form Serializers
+# Created: 2025-12-07
+# Description: Serializers for Form, Section, Question, Option, Share models
+# =============================================================================
+"""
+Serializers for form-related models.
+
+Provides serializers for:
+- Form CRUD operations
+- Section management
+- Question management
+- Question options
+- Form sharing
+- Form versioning
+"""
+
+from rest_framework import serializers
+
+from apps.users.serializers import UserMinimalSerializer
+from .models import (
+    Form, FormSection, Question, QuestionOption,
+    FormShare, FormVersion, FormMode, FormStatus,
+    FormAccessType, QuestionType
+)
+
+
+# =============================================================================
+# Question Option Serializers
+# =============================================================================
+
+class QuestionOptionSerializer(serializers.ModelSerializer):
+    """Serializer for question options."""
+    
+    class Meta:
+        model = QuestionOption
+        fields = ['id', 'label', 'value', 'image_url', 'order_index']
+        read_only_fields = ['id']
+
+
+class QuestionOptionCreateSerializer(serializers.ModelSerializer):
+    """Serializer for creating question options."""
+    
+    class Meta:
+        model = QuestionOption
+        fields = ['label', 'value', 'image_url', 'order_index']
+
+
+# =============================================================================
+# Question Serializers
+# =============================================================================
+
+class QuestionSerializer(serializers.ModelSerializer):
+    """Serializer for questions with nested options."""
+    
+    options = QuestionOptionSerializer(many=True, read_only=True)
+    type_display = serializers.CharField(source='get_type_display', read_only=True)
+    is_input_type = serializers.BooleanField(read_only=True)
+    
+    class Meta:
+        model = Question
+        fields = [
+            'id', 'section', 'type', 'type_display', 'label', 'description',
+            'required', 'config', 'datasource_id', 'is_visible',
+            'order_index', 'is_input_type', 'options',
+            'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class QuestionCreateSerializer(serializers.ModelSerializer):
+    """Serializer for creating/updating questions."""
+    
+    options = QuestionOptionCreateSerializer(many=True, required=False)
+    
+    class Meta:
+        model = Question
+        fields = [
+            'type', 'label', 'description', 'required', 'config',
+            'datasource_id', 'is_visible', 'order_index', 'options'
+        ]
+    
+    def validate_type(self, value):
+        """Validate question type is supported."""
+        valid_types = [choice[0] for choice in QuestionType.choices]
+        if value not in valid_types:
+            raise serializers.ValidationError(f"Invalid question type. Must be one of: {valid_types}")
+        return value
+    
+    def create(self, validated_data):
+        """Create question with nested options."""
+        options_data = validated_data.pop('options', [])
+        question = Question.objects.create(**validated_data)
+        
+        for idx, option_data in enumerate(options_data):
+            option_data.setdefault('order_index', idx)
+            QuestionOption.objects.create(question=question, **option_data)
+        
+        return question
+    
+    def update(self, instance, validated_data):
+        """Update question and replace options."""
+        options_data = validated_data.pop('options', None)
+        
+        # Update question fields
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        instance.save()
+        
+        # Replace options if provided
+        if options_data is not None:
+            instance.options.all().delete()
+            for idx, option_data in enumerate(options_data):
+                option_data.setdefault('order_index', idx)
+                QuestionOption.objects.create(question=instance, **option_data)
+        
+        return instance
+
+
+class QuestionReorderSerializer(serializers.Serializer):
+    """Serializer for reordering questions."""
+    
+    question_ids = serializers.ListField(
+        child=serializers.IntegerField(),
+        help_text='Ordered list of question IDs'
+    )
+
+
+# =============================================================================
+# Section Serializers
+# =============================================================================
+
+class FormSectionSerializer(serializers.ModelSerializer):
+    """Serializer for form sections with nested questions."""
+    
+    questions = QuestionSerializer(many=True, read_only=True)
+    question_count = serializers.IntegerField(source='questions.count', read_only=True)
+    
+    class Meta:
+        model = FormSection
+        fields = [
+            'id', 'form', 'title', 'description', 'mode', 'is_visible',
+            'order_index', 'question_count', 'questions',
+            'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'form', 'created_at', 'updated_at']
+
+
+class FormSectionCreateSerializer(serializers.ModelSerializer):
+    """Serializer for creating/updating sections."""
+    
+    class Meta:
+        model = FormSection
+        fields = ['title', 'description', 'mode', 'is_visible', 'order_index']
+
+
+class SectionReorderSerializer(serializers.Serializer):
+    """Serializer for reordering sections."""
+    
+    section_ids = serializers.ListField(
+        child=serializers.IntegerField(),
+        help_text='Ordered list of section IDs'
+    )
+
+
+# =============================================================================
+# Form Serializers
+# =============================================================================
+
+class FormListSerializer(serializers.ModelSerializer):
+    """Lightweight serializer for form lists."""
+    
+    owner = UserMinimalSerializer(read_only=True)
+    section_count = serializers.IntegerField(source='sections.count', read_only=True)
+    mode_display = serializers.CharField(source='get_mode_display', read_only=True)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    is_accepting_responses = serializers.BooleanField(read_only=True)
+    
+    class Meta:
+        model = Form
+        fields = [
+            'id', 'title', 'slug', 'description', 'owner',
+            'mode', 'mode_display', 'status', 'status_display',
+            'access_type', 'section_count', 'is_accepting_responses',
+            'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'slug', 'owner', 'created_at', 'updated_at']
+
+
+class FormDetailSerializer(serializers.ModelSerializer):
+    """Full serializer for form details with nested sections and questions."""
+    
+    owner = UserMinimalSerializer(read_only=True)
+    sections = FormSectionSerializer(many=True, read_only=True)
+    mode_display = serializers.CharField(source='get_mode_display', read_only=True)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    access_type_display = serializers.CharField(source='get_access_type_display', read_only=True)
+    is_accepting_responses = serializers.BooleanField(read_only=True)
+    
+    class Meta:
+        model = Form
+        fields = [
+            'id', 'title', 'slug', 'description', 'owner',
+            'mode', 'mode_display', 'status', 'status_display',
+            'access_type', 'access_type_display',
+            'start_date', 'end_date', 'submission_limit',
+            'theme_config', 'welcome_screen', 'thank_you_screen',
+            'is_accepting_responses', 'sections',
+            'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'slug', 'owner', 'created_at', 'updated_at']
+
+
+class FormCreateSerializer(serializers.ModelSerializer):
+    """Serializer for creating forms."""
+    
+    class Meta:
+        model = Form
+        fields = [
+            'title', 'description', 'mode', 'access_type',
+            'start_date', 'end_date', 'submission_limit',
+            'theme_config', 'welcome_screen', 'thank_you_screen'
+        ]
+    
+    def validate_mode(self, value):
+        """Validate form mode."""
+        valid_modes = [choice[0] for choice in FormMode.choices]
+        if value not in valid_modes:
+            raise serializers.ValidationError(f"Invalid mode. Must be one of: {valid_modes}")
+        return value
+    
+    def create(self, validated_data):
+        """Create form with owner from request."""
+        validated_data['owner'] = self.context['request'].user
+        form = Form.objects.create(**validated_data)
+        
+        # Create default section
+        FormSection.objects.create(
+            form=form,
+            title='Section 1',
+            mode='traditional' if form.mode != 'conversational' else 'conversational',
+            order_index=0
+        )
+        
+        return form
+
+
+class FormUpdateSerializer(serializers.ModelSerializer):
+    """Serializer for updating forms."""
+    
+    class Meta:
+        model = Form
+        fields = [
+            'title', 'description', 'mode', 'access_type',
+            'start_date', 'end_date', 'submission_limit',
+            'theme_config', 'welcome_screen', 'thank_you_screen'
+        ]
+
+
+class FormPublishSerializer(serializers.Serializer):
+    """Serializer for publishing a form."""
+    
+    start_date = serializers.DateTimeField(required=False, allow_null=True)
+    end_date = serializers.DateTimeField(required=False, allow_null=True)
+    
+    def validate(self, attrs):
+        """Validate date range."""
+        start = attrs.get('start_date')
+        end = attrs.get('end_date')
+        
+        if start and end and start >= end:
+            raise serializers.ValidationError({
+                'end_date': 'End date must be after start date.'
+            })
+        
+        return attrs
+
+
+# =============================================================================
+# Form Share Serializers
+# =============================================================================
+
+class FormShareSerializer(serializers.ModelSerializer):
+    """Serializer for form shares."""
+    
+    user = UserMinimalSerializer(read_only=True)
+    form_title = serializers.CharField(source='form.title', read_only=True)
+    
+    class Meta:
+        model = FormShare
+        fields = ['id', 'form', 'form_title', 'user', 'permission', 'created_at']
+        read_only_fields = ['id', 'form', 'created_at']
+
+
+class FormShareCreateSerializer(serializers.ModelSerializer):
+    """Serializer for creating form shares."""
+    
+    user_id = serializers.IntegerField(write_only=True)
+    
+    class Meta:
+        model = FormShare
+        fields = ['user_id', 'permission']
+    
+    def validate_user_id(self, value):
+        """Validate user exists and is not the form owner."""
+        from apps.users.models import User
+        
+        try:
+            user = User.objects.get(id=value)
+        except User.DoesNotExist:
+            raise serializers.ValidationError('User not found.')
+        
+        form = self.context.get('form')
+        if form and form.owner_id == value:
+            raise serializers.ValidationError('Cannot share form with owner.')
+        
+        return value
+    
+    def create(self, validated_data):
+        """Create form share."""
+        user_id = validated_data.pop('user_id')
+        form = self.context['form']
+        
+        share, created = FormShare.objects.update_or_create(
+            form=form,
+            user_id=user_id,
+            defaults={'permission': validated_data.get('permission', 'view')}
+        )
+        
+        return share
+
+
+# =============================================================================
+# Form Version Serializers
+# =============================================================================
+
+class FormVersionSerializer(serializers.ModelSerializer):
+    """Serializer for form versions."""
+    
+    created_by = UserMinimalSerializer(read_only=True)
+    
+    class Meta:
+        model = FormVersion
+        fields = [
+            'id', 'form', 'version_number', 'snapshot',
+            'created_by', 'description', 'created_at'
+        ]
+        read_only_fields = ['id', 'form', 'version_number', 'created_at']
+
+
+class FormVersionCreateSerializer(serializers.Serializer):
+    """Serializer for creating form versions (snapshots)."""
+    
+    description = serializers.CharField(max_length=255, required=False, default='')

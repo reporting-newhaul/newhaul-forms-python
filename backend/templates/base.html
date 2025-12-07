@@ -1,0 +1,317 @@
+<!-- =============================================================================
+     Form Builder - Base Template
+     Created: 2025-12-07
+     Description: Base layout with TailwindCSS, sidebar, header, and main content area
+============================================================================= -->
+<!DOCTYPE html>
+<html lang="en" class="h-full bg-gray-50">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>{% block title %}Form Builder{% endblock %}</title>
+    
+    <!-- TailwindCSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: {
+                            50: '#eff6ff',
+                            100: '#dbeafe',
+                            200: '#bfdbfe',
+                            300: '#93c5fd',
+                            400: '#60a5fa',
+                            500: '#3b82f6',
+                            600: '#2563eb',
+                            700: '#1d4ed8',
+                            800: '#1e40af',
+                            900: '#1e3a8a',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <!-- Alpine.js for interactivity -->
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    
+    <!-- SortableJS for drag-drop -->
+    <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
+    
+    <!-- Custom styles -->
+    <style>
+        [x-cloak] { display: none !important; }
+        
+        /* Smooth transitions */
+        .sidebar-transition {
+            transition: width 0.3s ease, transform 0.3s ease;
+        }
+        
+        /* Drag ghost styling */
+        .sortable-ghost {
+            opacity: 0.4;
+            background: #e0e7ff;
+        }
+        
+        .sortable-chosen {
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
+        }
+        
+        /* Question card hover */
+        .question-card:hover {
+            border-color: #3b82f6;
+        }
+        
+        /* Scrollbar styling */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 3px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+    
+    {% block extra_head %}{% endblock %}
+</head>
+<body class="h-full" x-data="{ sidebarOpen: true, mobileMenuOpen: false }">
+    <div class="min-h-full">
+        <!-- Mobile menu overlay -->
+        <div x-show="mobileMenuOpen" 
+             x-cloak
+             class="fixed inset-0 z-40 lg:hidden"
+             @click="mobileMenuOpen = false">
+            <div class="fixed inset-0 bg-gray-600 bg-opacity-75"></div>
+        </div>
+
+        <!-- Sidebar -->
+        {% block sidebar %}
+        <aside class="fixed inset-y-0 left-0 z-50 flex flex-col bg-white border-r border-gray-200 sidebar-transition"
+               :class="sidebarOpen ? 'w-64' : 'w-16'"
+               x-show="sidebarOpen || !mobileMenuOpen"
+               @click.away="mobileMenuOpen = false">
+            
+            <!-- Logo -->
+            <div class="flex items-center h-16 px-4 border-b border-gray-200">
+                <a href="{% url 'dashboard' %}" class="flex items-center gap-3">
+                    <div class="flex items-center justify-center w-8 h-8 rounded-lg bg-primary-600">
+                        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" 
+                                  d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                        </svg>
+                    </div>
+                    <span class="text-lg font-semibold text-gray-900" x-show="sidebarOpen">Form Builder</span>
+                </a>
+            </div>
+            
+            <!-- Navigation -->
+            <nav class="flex-1 px-2 py-4 space-y-1 overflow-y-auto custom-scrollbar">
+                <a href="{% url 'dashboard' %}" 
+                   class="flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors
+                          {% if request.resolver_match.url_name == 'dashboard' %}bg-primary-50 text-primary-700{% else %}text-gray-700 hover:bg-gray-100{% endif %}">
+                    <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" 
+                              d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>
+                    </svg>
+                    <span x-show="sidebarOpen">Dashboard</span>
+                </a>
+                
+                <a href="{% url 'form-list' %}" 
+                   class="flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors
+                          {% if 'form' in request.resolver_match.url_name %}bg-primary-50 text-primary-700{% else %}text-gray-700 hover:bg-gray-100{% endif %}">
+                    <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" 
+                              d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                    </svg>
+                    <span x-show="sidebarOpen">Forms</span>
+                </a>
+                
+                <a href="#" 
+                   class="flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg text-gray-700 hover:bg-gray-100 transition-colors">
+                    <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" 
+                              d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+                    </svg>
+                    <span x-show="sidebarOpen">Analytics</span>
+                </a>
+                
+                <a href="#" 
+                   class="flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg text-gray-700 hover:bg-gray-100 transition-colors">
+                    <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" 
+                              d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                    </svg>
+                    <span x-show="sidebarOpen">Settings</span>
+                </a>
+            </nav>
+            
+            <!-- Sidebar toggle -->
+            <div class="p-4 border-t border-gray-200">
+                <button @click="sidebarOpen = !sidebarOpen" 
+                        class="flex items-center justify-center w-full p-2 text-gray-500 rounded-lg hover:bg-gray-100">
+                    <svg class="w-5 h-5 transition-transform" :class="sidebarOpen ? '' : 'rotate-180'" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 19l-7-7 7-7m8 14l-7-7 7-7"/>
+                    </svg>
+                </button>
+            </div>
+        </aside>
+        {% endblock %}
+
+        <!-- Main content area -->
+        <div class="transition-all duration-300" :class="sidebarOpen ? 'lg:pl-64' : 'lg:pl-16'">
+            <!-- Top header -->
+            {% block header %}
+            <header class="sticky top-0 z-30 bg-white border-b border-gray-200">
+                <div class="flex items-center justify-between h-16 px-4 sm:px-6 lg:px-8">
+                    <!-- Mobile menu button -->
+                    <button @click="mobileMenuOpen = true" class="lg:hidden p-2 text-gray-500 hover:text-gray-700">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
+                        </svg>
+                    </button>
+                    
+                    <!-- Page title -->
+                    <h1 class="text-xl font-semibold text-gray-900">
+                        {% block page_title %}Dashboard{% endblock %}
+                    </h1>
+                    
+                    <!-- Header actions -->
+                    <div class="flex items-center gap-4">
+                        {% block header_actions %}{% endblock %}
+                        
+                        <!-- User menu -->
+                        <div x-data="{ open: false }" class="relative">
+                            <button @click="open = !open" class="flex items-center gap-2 p-2 rounded-lg hover:bg-gray-100">
+                                <div class="w-8 h-8 rounded-full bg-primary-100 flex items-center justify-center">
+                                    <span class="text-sm font-medium text-primary-700">
+                                        {{ user.username|first|upper }}
+                                    </span>
+                                </div>
+                                <span class="hidden sm:block text-sm font-medium text-gray-700">{{ user.username }}</span>
+                                <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                                </svg>
+                            </button>
+                            
+                            <div x-show="open" 
+                                 x-cloak
+                                 @click.away="open = false"
+                                 x-transition
+                                 class="absolute right-0 mt-2 w-48 bg-white rounded-lg shadow-lg border border-gray-200 py-1">
+                                <a href="#" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">Profile</a>
+                                <a href="#" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">Settings</a>
+                                <hr class="my-1">
+                                <a href="#" onclick="logout()" class="block px-4 py-2 text-sm text-red-600 hover:bg-red-50">Logout</a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </header>
+            {% endblock %}
+
+            <!-- Main content -->
+            <main class="p-4 sm:p-6 lg:p-8">
+                {% block content %}{% endblock %}
+            </main>
+        </div>
+    </div>
+
+    <!-- Toast notifications container -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-50 space-y-2"></div>
+
+    <!-- Base JavaScript -->
+    <script>
+        // CSRF token for AJAX requests
+        const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]').content;
+        
+        // Get JWT token from localStorage
+        function getAuthToken() {
+            return localStorage.getItem('access_token');
+        }
+        
+        // Set auth header for fetch requests
+        function authHeaders() {
+            const token = getAuthToken();
+            return {
+                'Content-Type': 'application/json',
+                'Authorization': token ? `Bearer ${token}` : '',
+                'X-CSRFToken': CSRF_TOKEN
+            };
+        }
+        
+        // API helper
+        async function api(endpoint, options = {}) {
+            const url = endpoint.startsWith('/') ? endpoint : `/api/${endpoint}`;
+            const response = await fetch(url, {
+                ...options,
+                headers: {
+                    ...authHeaders(),
+                    ...options.headers
+                }
+            });
+            
+            if (response.status === 401) {
+                // Token expired, redirect to login
+                window.location.href = '/login/';
+                return;
+            }
+            
+            const data = await response.json();
+            if (!response.ok) {
+                throw new Error(data.error?.message || 'An error occurred');
+            }
+            return data;
+        }
+        
+        // Toast notification
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const colors = {
+                success: 'bg-green-500',
+                error: 'bg-red-500',
+                warning: 'bg-yellow-500',
+                info: 'bg-blue-500'
+            };
+            
+            const toast = document.createElement('div');
+            toast.className = `${colors[type]} text-white px-4 py-3 rounded-lg shadow-lg flex items-center gap-2 animate-slide-in`;
+            toast.innerHTML = `
+                <span>${message}</span>
+                <button onclick="this.parentElement.remove()" class="ml-2 hover:opacity-75">×</button>
+            `;
+            
+            container.appendChild(toast);
+            setTimeout(() => toast.remove(), 5000);
+        }
+        
+        // Logout function
+        async function logout() {
+            try {
+                const refreshToken = localStorage.getItem('refresh_token');
+                await api('auth/logout/', {
+                    method: 'POST',
+                    body: JSON.stringify({ refresh_token: refreshToken })
+                });
+            } catch (e) {
+                // Ignore logout errors
+            }
+            localStorage.removeItem('access_token');
+            localStorage.removeItem('refresh_token');
+            window.location.href = '/login/';
+        }
+    </script>
+    
+    {% block extra_js %}{% endblock %}
+</body>
+</html>

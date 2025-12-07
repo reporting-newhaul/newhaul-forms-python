@@ -1,0 +1,665 @@
+# =============================================================================
+# Form Builder - Form Views
+# Created: 2025-12-07
+# Description: API views for forms, sections, questions, shares, versions
+# =============================================================================
+"""
+Form management API views.
+
+Provides ViewSets for:
+- Form CRUD with publish/archive actions
+- Section management with reordering
+- Question management with reordering
+- Form sharing
+- Version history (undo/redo)
+"""
+
+from django.db import transaction
+from django.db.models import Q
+from rest_framework import viewsets, status
+from rest_framework.decorators import action
+from rest_framework.response import Response
+from rest_framework.permissions import IsAuthenticated
+from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework.filters import SearchFilter, OrderingFilter
+
+from apps.core.permissions import IsDesigner, IsFormOwnerOrShared
+from apps.core.mixins import SuccessResponseMixin, OrderingMixin
+from .models import (
+    Form, FormSection, Question, QuestionOption,
+    FormShare, FormVersion, FormStatus
+)
+from .serializers import (
+    FormListSerializer, FormDetailSerializer,
+    FormCreateSerializer, FormUpdateSerializer, FormPublishSerializer,
+    FormSectionSerializer, FormSectionCreateSerializer, SectionReorderSerializer,
+    QuestionSerializer, QuestionCreateSerializer, QuestionReorderSerializer,
+    FormShareSerializer, FormShareCreateSerializer,
+    FormVersionSerializer, FormVersionCreateSerializer
+)
+
+
+class FormViewSet(SuccessResponseMixin, OrderingMixin, viewsets.ModelViewSet):
+    """
+    ViewSet for Form CRUD operations.
+    
+    Endpoints:
+        GET    /api/forms/              - List user's forms
+        POST   /api/forms/              - Create new form
+        GET    /api/forms/{id}/         - Get form details
+        PUT    /api/forms/{id}/         - Update form
+        PATCH  /api/forms/{id}/         - Partial update
+        DELETE /api/forms/{id}/         - Delete form
+        POST   /api/forms/{id}/publish/ - Publish form
+        POST   /api/forms/{id}/archive/ - Archive form
+        POST   /api/forms/{id}/duplicate/ - Duplicate form
+        GET    /api/forms/{id}/export/  - Export form definition
+    """
+    
+    permission_classes = [IsAuthenticated, IsDesigner]
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    filterset_fields = ['status', 'mode', 'access_type']
+    search_fields = ['title', 'description']
+    ordering_fields = ['title', 'created_at', 'updated_at', 'status']
+    ordering = ['-updated_at']
+    
+    def get_queryset(self):
+        """
+        Return forms owned by user or shared with user.
+        
+        @return: QuerySet of accessible forms.
+        """
+        user = self.request.user
+        
+        if user.role == 'admin':
+            return Form.objects.all()
+        
+        return Form.objects.filter(
+            Q(owner=user) | Q(shares__user=user)
+        ).distinct()
+    
+    def get_serializer_class(self):
+        """Return appropriate serializer based on action."""
+        if self.action == 'list':
+            return FormListSerializer
+        if self.action == 'create':
+            return FormCreateSerializer
+        if self.action in ['update', 'partial_update']:
+            return FormUpdateSerializer
+        if self.action == 'publish':
+            return FormPublishSerializer
+        return FormDetailSerializer
+    
+    def get_permissions(self):
+        """Return permissions based on action."""
+        if self.action in ['retrieve']:
+            return [IsAuthenticated(), IsFormOwnerOrShared()]
+        return super().get_permissions()
+    
+    def list(self, request, *args, **kwargs):
+        """List forms with pagination."""
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+        
+        serializer = self.get_serializer(queryset, many=True)
+        return self.success_response(data=serializer.data)
+    
+    def retrieve(self, request, *args, **kwargs):
+        """Get form details with sections and questions."""
+        instance = self.get_object()
+        serializer = self.get_serializer(instance)
+        return self.success_response(data=serializer.data)
+    
+    def create(self, request, *args, **kwargs):
+        """Create a new form."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        form = serializer.save()
+        
+        # Create initial version
+        self._create_version(form, request.user, 'Initial creation')
+        
+        return self.created_response(
+            data=FormDetailSerializer(form).data,
+            message='Form created successfully.'
+        )
+    
+    def update(self, request, *args, **kwargs):
+        """Update a form."""
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        form = serializer.save()
+        
+        # Create version on update
+        self._create_version(form, request.user, 'Form updated')
+        
+        return self.success_response(
+            data=FormDetailSerializer(form).data,
+            message='Form updated successfully.'
+        )
+    
+    def destroy(self, request, *args, **kwargs):
+        """Delete a form."""
+        instance = self.get_object()
+        instance.delete()
+        return self.no_content_response()
+    
+    @action(detail=True, methods=['post'])
+    def publish(self, request, pk=None):
+        """
+        Publish a form.
+        
+        Changes status to 'published' and optionally sets date range.
+        """
+        form = self.get_object()
+        serializer = FormPublishSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        
+        form.status = FormStatus.PUBLISHED
+        if serializer.validated_data.get('start_date'):
+            form.start_date = serializer.validated_data['start_date']
+        if serializer.validated_data.get('end_date'):
+            form.end_date = serializer.validated_data['end_date']
+        form.save()
+        
+        self._create_version(form, request.user, 'Form published')
+        
+        return self.success_response(
+            data=FormDetailSerializer(form).data,
+            message='Form published successfully.'
+        )
+    
+    @action(detail=True, methods=['post'])
+    def archive(self, request, pk=None):
+        """Archive a form (close for submissions)."""
+        form = self.get_object()
+        form.status = FormStatus.ARCHIVED
+        form.save()
+        
+        self._create_version(form, request.user, 'Form archived')
+        
+        return self.success_response(
+            data=FormDetailSerializer(form).data,
+            message='Form archived successfully.'
+        )
+    
+    @action(detail=True, methods=['post'])
+    def unpublish(self, request, pk=None):
+        """Unpublish a form (return to draft)."""
+        form = self.get_object()
+        form.status = FormStatus.DRAFT
+        form.save()
+        
+        return self.success_response(
+            data=FormDetailSerializer(form).data,
+            message='Form unpublished successfully.'
+        )
+    
+    @action(detail=True, methods=['post'])
+    def duplicate(self, request, pk=None):
+        """
+        Duplicate a form.
+        
+        Creates a copy of the form with all sections and questions.
+        """
+        original = self.get_object()
+        
+        with transaction.atomic():
+            # Duplicate form
+            new_form = Form.objects.create(
+                owner=request.user,
+                title=f"{original.title} (Copy)",
+                description=original.description,
+                mode=original.mode,
+                status=FormStatus.DRAFT,
+                access_type=original.access_type,
+                theme_config=original.theme_config,
+                welcome_screen=original.welcome_screen,
+                thank_you_screen=original.thank_you_screen,
+            )
+            
+            # Duplicate sections and questions
+            for section in original.sections.all():
+                new_section = FormSection.objects.create(
+                    form=new_form,
+                    title=section.title,
+                    description=section.description,
+                    mode=section.mode,
+                    is_visible=section.is_visible,
+                    order_index=section.order_index,
+                )
+                
+                for question in section.questions.all():
+                    new_question = Question.objects.create(
+                        section=new_section,
+                        type=question.type,
+                        label=question.label,
+                        description=question.description,
+                        required=question.required,
+                        config=question.config,
+                        datasource_id=question.datasource_id,
+                        is_visible=question.is_visible,
+                        order_index=question.order_index,
+                    )
+                    
+                    # Duplicate options
+                    for option in question.options.all():
+                        QuestionOption.objects.create(
+                            question=new_question,
+                            label=option.label,
+                            value=option.value,
+                            image_url=option.image_url,
+                            order_index=option.order_index,
+                        )
+        
+        return self.created_response(
+            data=FormDetailSerializer(new_form).data,
+            message='Form duplicated successfully.'
+        )
+    
+    @action(detail=True, methods=['get'])
+    def export(self, request, pk=None):
+        """Export form definition as JSON."""
+        form = self.get_object()
+        serializer = FormDetailSerializer(form)
+        return self.success_response(data=serializer.data)
+    
+    def _create_version(self, form, user, description=''):
+        """
+        Create a version snapshot of the form.
+        
+        @param form: Form instance.
+        @param user: User creating the version.
+        @param description: Version description.
+        """
+        # Get next version number
+        last_version = form.versions.order_by('-version_number').first()
+        version_number = (last_version.version_number + 1) if last_version else 1
+        
+        # Create snapshot
+        snapshot = FormDetailSerializer(form).data
+        
+        FormVersion.objects.create(
+            form=form,
+            version_number=version_number,
+            snapshot=snapshot,
+            created_by=user,
+            description=description
+        )
+
+
+class FormSectionViewSet(SuccessResponseMixin, OrderingMixin, viewsets.ModelViewSet):
+    """
+    ViewSet for Form Section management.
+    
+    Nested under forms: /api/forms/{form_id}/sections/
+    
+    Endpoints:
+        GET    /api/forms/{form_id}/sections/           - List sections
+        POST   /api/forms/{form_id}/sections/           - Create section
+        GET    /api/sections/{id}/                      - Get section
+        PUT    /api/sections/{id}/                      - Update section
+        DELETE /api/sections/{id}/                      - Delete section
+        POST   /api/forms/{form_id}/sections/reorder/   - Reorder sections
+    """
+    
+    permission_classes = [IsAuthenticated, IsDesigner]
+    
+    def get_queryset(self):
+        """Return sections for the specified form."""
+        form_id = self.kwargs.get('form_pk')
+        if form_id:
+            return FormSection.objects.filter(form_id=form_id)
+        return FormSection.objects.all()
+    
+    def get_serializer_class(self):
+        """Return appropriate serializer."""
+        if self.action in ['create', 'update', 'partial_update']:
+            return FormSectionCreateSerializer
+        if self.action == 'reorder':
+            return SectionReorderSerializer
+        return FormSectionSerializer
+    
+    def list(self, request, form_pk=None):
+        """List sections for a form."""
+        queryset = self.get_queryset().order_by('order_index')
+        serializer = self.get_serializer(queryset, many=True)
+        return self.success_response(data=serializer.data)
+    
+    def create(self, request, form_pk=None):
+        """Create a new section."""
+        form = Form.objects.get(pk=form_pk)
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        
+        # Set order_index if not provided
+        if 'order_index' not in serializer.validated_data:
+            max_order = form.sections.aggregate(
+                max_order=models.Max('order_index')
+            )['max_order'] or -1
+            serializer.validated_data['order_index'] = max_order + 1
+        
+        section = serializer.save(form=form)
+        
+        return self.created_response(
+            data=FormSectionSerializer(section).data,
+            message='Section created successfully.'
+        )
+    
+    def retrieve(self, request, pk=None, form_pk=None):
+        """Get section details."""
+        section = self.get_object()
+        serializer = FormSectionSerializer(section)
+        return self.success_response(data=serializer.data)
+    
+    def update(self, request, pk=None, form_pk=None):
+        """Update a section."""
+        partial = request.method == 'PATCH'
+        section = self.get_object()
+        serializer = self.get_serializer(section, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        
+        return self.success_response(
+            data=FormSectionSerializer(section).data,
+            message='Section updated successfully.'
+        )
+    
+    def destroy(self, request, pk=None, form_pk=None):
+        """Delete a section."""
+        section = self.get_object()
+        section.delete()
+        return self.no_content_response()
+    
+    @action(detail=False, methods=['post'])
+    def reorder(self, request, form_pk=None):
+        """Reorder sections within a form."""
+        serializer = SectionReorderSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        
+        section_ids = serializer.validated_data['section_ids']
+        
+        with transaction.atomic():
+            for index, section_id in enumerate(section_ids):
+                FormSection.objects.filter(
+                    id=section_id,
+                    form_id=form_pk
+                ).update(order_index=index)
+        
+        return self.success_response(message='Sections reordered successfully.')
+
+
+class QuestionViewSet(SuccessResponseMixin, OrderingMixin, viewsets.ModelViewSet):
+    """
+    ViewSet for Question management.
+    
+    Nested under sections: /api/sections/{section_id}/questions/
+    
+    Endpoints:
+        GET    /api/sections/{section_id}/questions/         - List questions
+        POST   /api/sections/{section_id}/questions/         - Create question
+        GET    /api/questions/{id}/                          - Get question
+        PUT    /api/questions/{id}/                          - Update question
+        DELETE /api/questions/{id}/                          - Delete question
+        POST   /api/sections/{section_id}/questions/reorder/ - Reorder questions
+    """
+    
+    permission_classes = [IsAuthenticated, IsDesigner]
+    
+    def get_queryset(self):
+        """Return questions for the specified section."""
+        section_id = self.kwargs.get('section_pk')
+        if section_id:
+            return Question.objects.filter(section_id=section_id)
+        return Question.objects.all()
+    
+    def get_serializer_class(self):
+        """Return appropriate serializer."""
+        if self.action in ['create', 'update', 'partial_update']:
+            return QuestionCreateSerializer
+        if self.action == 'reorder':
+            return QuestionReorderSerializer
+        return QuestionSerializer
+    
+    def list(self, request, section_pk=None):
+        """List questions for a section."""
+        queryset = self.get_queryset().order_by('order_index')
+        serializer = self.get_serializer(queryset, many=True)
+        return self.success_response(data=serializer.data)
+    
+    def create(self, request, section_pk=None):
+        """Create a new question."""
+        section = FormSection.objects.get(pk=section_pk)
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        
+        # Set order_index if not provided
+        if 'order_index' not in serializer.validated_data:
+            from django.db.models import Max
+            max_order = section.questions.aggregate(
+                max_order=Max('order_index')
+            )['max_order'] or -1
+            serializer.validated_data['order_index'] = max_order + 1
+        
+        question = serializer.save(section=section)
+        
+        return self.created_response(
+            data=QuestionSerializer(question).data,
+            message='Question created successfully.'
+        )
+    
+    def retrieve(self, request, pk=None, section_pk=None):
+        """Get question details."""
+        question = self.get_object()
+        serializer = QuestionSerializer(question)
+        return self.success_response(data=serializer.data)
+    
+    def update(self, request, pk=None, section_pk=None):
+        """Update a question."""
+        partial = request.method == 'PATCH'
+        question = self.get_object()
+        serializer = self.get_serializer(question, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        
+        return self.success_response(
+            data=QuestionSerializer(question).data,
+            message='Question updated successfully.'
+        )
+    
+    def destroy(self, request, pk=None, section_pk=None):
+        """Delete a question."""
+        question = self.get_object()
+        question.delete()
+        return self.no_content_response()
+    
+    @action(detail=False, methods=['post'])
+    def reorder(self, request, section_pk=None):
+        """Reorder questions within a section."""
+        serializer = QuestionReorderSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        
+        question_ids = serializer.validated_data['question_ids']
+        
+        with transaction.atomic():
+            for index, question_id in enumerate(question_ids):
+                Question.objects.filter(
+                    id=question_id,
+                    section_id=section_pk
+                ).update(order_index=index)
+        
+        return self.success_response(message='Questions reordered successfully.')
+
+
+class FormShareViewSet(SuccessResponseMixin, viewsets.ModelViewSet):
+    """
+    ViewSet for Form Share management.
+    
+    Nested under forms: /api/forms/{form_id}/shares/
+    
+    Endpoints:
+        GET    /api/forms/{form_id}/shares/     - List shares
+        POST   /api/forms/{form_id}/shares/     - Share form with user
+        DELETE /api/forms/{form_id}/shares/{id}/ - Remove share
+    """
+    
+    permission_classes = [IsAuthenticated, IsDesigner]
+    
+    def get_queryset(self):
+        """Return shares for the specified form."""
+        form_id = self.kwargs.get('form_pk')
+        if form_id:
+            return FormShare.objects.filter(form_id=form_id)
+        return FormShare.objects.none()
+    
+    def get_serializer_class(self):
+        """Return appropriate serializer."""
+        if self.action == 'create':
+            return FormShareCreateSerializer
+        return FormShareSerializer
+    
+    def get_serializer_context(self):
+        """Add form to serializer context."""
+        context = super().get_serializer_context()
+        form_pk = self.kwargs.get('form_pk')
+        if form_pk:
+            context['form'] = Form.objects.get(pk=form_pk)
+        return context
+    
+    def list(self, request, form_pk=None):
+        """List shares for a form."""
+        queryset = self.get_queryset()
+        serializer = self.get_serializer(queryset, many=True)
+        return self.success_response(data=serializer.data)
+    
+    def create(self, request, form_pk=None):
+        """Share form with a user."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        share = serializer.save()
+        
+        return self.created_response(
+            data=FormShareSerializer(share).data,
+            message='Form shared successfully.'
+        )
+    
+    def destroy(self, request, pk=None, form_pk=None):
+        """Remove a share."""
+        share = self.get_object()
+        share.delete()
+        return self.no_content_response()
+
+
+class FormVersionViewSet(SuccessResponseMixin, viewsets.ReadOnlyModelViewSet):
+    """
+    ViewSet for Form Version history (undo/redo).
+    
+    Nested under forms: /api/forms/{form_id}/versions/
+    
+    Endpoints:
+        GET  /api/forms/{form_id}/versions/         - List versions
+        GET  /api/forms/{form_id}/versions/{id}/    - Get version
+        POST /api/forms/{form_id}/versions/{id}/restore/ - Restore version
+    """
+    
+    permission_classes = [IsAuthenticated, IsDesigner]
+    serializer_class = FormVersionSerializer
+    
+    def get_queryset(self):
+        """Return versions for the specified form."""
+        form_id = self.kwargs.get('form_pk')
+        if form_id:
+            return FormVersion.objects.filter(form_id=form_id)
+        return FormVersion.objects.none()
+    
+    def list(self, request, form_pk=None):
+        """List versions for a form."""
+        queryset = self.get_queryset().order_by('-version_number')[:50]
+        serializer = self.get_serializer(queryset, many=True)
+        return self.success_response(data=serializer.data)
+    
+    def retrieve(self, request, pk=None, form_pk=None):
+        """Get version details."""
+        version = self.get_object()
+        serializer = self.get_serializer(version)
+        return self.success_response(data=serializer.data)
+    
+    @action(detail=True, methods=['post'])
+    def restore(self, request, pk=None, form_pk=None):
+        """
+        Restore form to a previous version.
+        
+        Restores the form state from the version snapshot.
+        """
+        version = self.get_object()
+        form = Form.objects.get(pk=form_pk)
+        snapshot = version.snapshot
+        
+        with transaction.atomic():
+            # Update form fields
+            form.title = snapshot.get('title', form.title)
+            form.description = snapshot.get('description', form.description)
+            form.mode = snapshot.get('mode', form.mode)
+            form.theme_config = snapshot.get('theme_config', form.theme_config)
+            form.welcome_screen = snapshot.get('welcome_screen', form.welcome_screen)
+            form.thank_you_screen = snapshot.get('thank_you_screen', form.thank_you_screen)
+            form.save()
+            
+            # Delete current sections and questions
+            form.sections.all().delete()
+            
+            # Restore sections and questions from snapshot
+            for section_data in snapshot.get('sections', []):
+                section = FormSection.objects.create(
+                    form=form,
+                    title=section_data.get('title', ''),
+                    description=section_data.get('description', ''),
+                    mode=section_data.get('mode', 'traditional'),
+                    is_visible=section_data.get('is_visible', True),
+                    order_index=section_data.get('order_index', 0),
+                )
+                
+                for question_data in section_data.get('questions', []):
+                    question = Question.objects.create(
+                        section=section,
+                        type=question_data.get('type'),
+                        label=question_data.get('label', ''),
+                        description=question_data.get('description', ''),
+                        required=question_data.get('required', False),
+                        config=question_data.get('config', {}),
+                        datasource_id=question_data.get('datasource_id'),
+                        is_visible=question_data.get('is_visible', True),
+                        order_index=question_data.get('order_index', 0),
+                    )
+                    
+                    for option_data in question_data.get('options', []):
+                        QuestionOption.objects.create(
+                            question=question,
+                            label=option_data.get('label', ''),
+                            value=option_data.get('value', ''),
+                            image_url=option_data.get('image_url'),
+                            order_index=option_data.get('order_index', 0),
+                        )
+            
+            # Create new version for the restore action
+            last_version = form.versions.order_by('-version_number').first()
+            new_version_number = (last_version.version_number + 1) if last_version else 1
+            
+            FormVersion.objects.create(
+                form=form,
+                version_number=new_version_number,
+                snapshot=FormDetailSerializer(form).data,
+                created_by=request.user,
+                description=f'Restored to version {version.version_number}'
+            )
+        
+        return self.success_response(
+            data=FormDetailSerializer(form).data,
+            message=f'Form restored to version {version.version_number}.'
+        )

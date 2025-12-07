@@ -17,7 +17,7 @@ from rest_framework import status
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
-from drf_spectacular.utils import extend_schema, OpenApiResponse
+from drf_spectacular.utils import extend_schema, OpenApiResponse, OpenApiParameter
 
 from apps.core.mixins import SuccessResponseMixin
 from apps.users.serializers import UserSerializer
@@ -37,8 +37,8 @@ class LoginView(SuccessResponseMixin, APIView):
     
     Supports both session-based and JWT authentication.
     Use the 'auth_type' query parameter to specify:
-    - ?auth_type=session (default)
-    - ?auth_type=jwt
+    - ?auth_type=jwt (default) - Returns access & refresh tokens
+    - ?auth_type=session - Creates session cookie
     
     Endpoint: POST /api/auth/login/
     """
@@ -48,6 +48,17 @@ class LoginView(SuccessResponseMixin, APIView):
     
     @extend_schema(
         request=LoginSerializer,
+        parameters=[
+            OpenApiParameter(
+                name='auth_type',
+                type=str,
+                location=OpenApiParameter.QUERY,
+                required=False,
+                default='jwt',
+                enum=['jwt', 'session'],
+                description='Authentication type: jwt (returns tokens) or session (creates cookie)'
+            ),
+        ],
         responses={
             200: OpenApiResponse(
                 response=AuthResponseSerializer,
@@ -55,7 +66,7 @@ class LoginView(SuccessResponseMixin, APIView):
             ),
             400: OpenApiResponse(description='Invalid credentials'),
         },
-        description='Authenticate user and return session/token'
+        description='Authenticate user and return access/refresh tokens (JWT) or session cookie'
     )
     def post(self, request):
         """
@@ -70,13 +81,13 @@ class LoginView(SuccessResponseMixin, APIView):
         user = serializer.validated_data['user']
         remember_me = serializer.validated_data.get('remember_me', False)
         
-        # Determine authentication type
-        auth_type = request.query_params.get('auth_type', 'session')
+        # Determine authentication type (default to JWT for API usage)
+        auth_type = request.query_params.get('auth_type', 'jwt')
         
-        if auth_type == 'jwt':
-            provider = JWTAuthProvider()
-        else:
+        if auth_type == 'session':
             provider = SessionAuthProvider()
+        else:
+            provider = JWTAuthProvider()
         
         # Perform login
         auth_data = provider.login(request, user, remember_me=remember_me)

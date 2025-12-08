@@ -1,12 +1,24 @@
 # =============================================================================
-# Form Builder - DataSources URLs
-# Created: 2025-12-07
-# Description: URL patterns for data sources (to be implemented in Phase 6)
+# Form Builder - DataSource URLs
+# Updated: 2025-12-07
+# Description: URL configuration for data source API
 # =============================================================================
-"""URL patterns for data sources - placeholder for Phase 6."""
+"""
+DataSource URL patterns.
 
-from django.urls import path
+Routes:
+    /api/datasources/           - DataSource CRUD
+    /api/datasources/{id}/test/ - Test connection
+    /api/datasources/{id}/options/ - Fetch options
+"""
+
+from django.urls import path, include
+from rest_framework.routers import DefaultRouter
+from .views import DataSourceViewSet
+
+router = DefaultRouter()
+router.register(r'datasources', DataSourceViewSet, basename='datasource')
 
 urlpatterns = [
-    # Phase 6: Data source endpoints
+    path('', include(router.urls)),
 ]

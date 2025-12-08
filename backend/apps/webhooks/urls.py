@@ -1,12 +1,16 @@
 # =============================================================================
-# Form Builder - Webhooks URLs
-# Created: 2025-12-07
-# Description: URL patterns for webhooks (to be implemented in Phase 8)
+# Form Builder - Webhook URLs
+# Updated: 2025-12-07
+# Description: URL configuration for webhook API
 # =============================================================================
-"""URL patterns for webhooks - placeholder for Phase 8."""
+"""
+Webhook URL patterns.
 
-from django.urls import path
+Routes are nested under forms via forms/urls.py
+"""
 
-urlpatterns = [
-    # Phase 8: Webhook endpoints
-]
+from django.urls import path, include
+from rest_framework.routers import DefaultRouter
+
+# Webhook routes are defined in forms/urls.py as nested routes
+urlpatterns = []

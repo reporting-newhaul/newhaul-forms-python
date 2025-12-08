@@ -288,6 +288,45 @@ class FormResponseSubmitSerializer(serializers.Serializer):
         return request.META.get('REMOTE_ADDR')
 
 
+class FormResponseEditSerializer(serializers.ModelSerializer):
+    """Serializer for editing responses (admin only)."""
+    
+    answers = ResponseAnswerCreateSerializer(many=True, required=False)
+    
+    class Meta:
+        model = FormResponse
+        fields = ['status', 'metadata', 'answers']
+    
+    def update(self, instance, validated_data):
+        """
+        Update a response and its answers.
+        
+        @param instance: FormResponse instance.
+        @param validated_data: Validated data.
+        @return: Updated FormResponse instance.
+        """
+        answers_data = validated_data.pop('answers', None)
+        
+        # Update response fields
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        instance.save()
+        
+        # Update answers if provided
+        if answers_data is not None:
+            for answer_data in answers_data:
+                ResponseAnswer.objects.update_or_create(
+                    response=instance,
+                    question_id=answer_data['question_id'],
+                    defaults={
+                        'value': answer_data.get('value', ''),
+                        'values': answer_data.get('values', [])
+                    }
+                )
+        
+        return instance
+
+
 class FormResponseDraftSerializer(serializers.Serializer):
     """Serializer for saving draft/partial responses."""
     

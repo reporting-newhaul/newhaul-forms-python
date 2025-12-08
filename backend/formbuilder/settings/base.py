@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     'apps.logic',
     'apps.webhooks',
     'apps.analytics',
+    'apps.approvals',
 ]
 
 MIDDLEWARE = [

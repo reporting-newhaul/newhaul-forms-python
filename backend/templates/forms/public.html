@@ -1,7 +1,7 @@
 <!-- =============================================================================
      Form Builder - Public Form Page
      Updated: 2025-12-07
-     Description: Public-facing form for respondents with theme support
+     Description: Public-facing form with all question types, hybrid mode, welcome screen
 ============================================================================= -->
 <!DOCTYPE html>
 <html lang="en" class="h-full">
@@ -12,7 +12,9 @@
     <title>{{ form.title }}</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
-    <!-- Google Fonts for theme support -->
+    <!-- Signature Pad for signature questions -->
+    <script src="https://cdn.jsdelivr.net/npm/signature_pad@4.1.7/dist/signature_pad.umd.min.js"></script>
+    <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Lato:wght@400;700&family=Montserrat:wght@400;500;600;700&family=Open+Sans:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600;700&family=Poppins:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
@@ -20,61 +22,51 @@
         [x-cloak] { display: none !important; }
         
         /* Conversational mode animations */
-        .question-enter {
-            animation: slideUp 0.4s ease-out;
-        }
+        .question-enter { animation: slideUp 0.4s ease-out; }
+        .section-enter { animation: fadeIn 0.3s ease-out; }
         
         @keyframes slideUp {
-            from {
-                opacity: 0;
-                transform: translateY(20px);
-            }
-            to {
-                opacity: 1;
-                transform: translateY(0);
-            }
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
         }
         
-        /* Dynamic theme styles */
+        /* Theme CSS variables */
         .theme-bg { background-color: var(--theme-bg, #F9FAFB); }
         .theme-card { background-color: var(--theme-card, #FFFFFF); }
         .theme-text { color: var(--theme-text, #111827); }
         .theme-primary { background-color: var(--theme-primary, #3B82F6); }
         .theme-primary-text { color: var(--theme-primary, #3B82F6); }
         
-        /* Input styles based on theme */
-        .input-bordered {
-            border: 1px solid #D1D5DB;
-            border-radius: 0.5rem;
-        }
-        .input-bordered:focus {
-            border-color: var(--theme-primary, #3B82F6);
-            box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
-        }
-        .input-underlined {
-            border: none;
-            border-bottom: 2px solid #D1D5DB;
-            border-radius: 0;
-            background: transparent;
-        }
-        .input-underlined:focus {
-            border-bottom-color: var(--theme-primary, #3B82F6);
-            box-shadow: none;
-        }
-        .input-filled {
-            border: none;
-            background-color: #F3F4F6;
-            border-radius: 0.5rem;
-        }
-        .input-filled:focus {
-            background-color: #E5E7EB;
-            box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
-        }
+        /* Input styles */
+        .input-bordered { border: 1px solid #D1D5DB; border-radius: 0.5rem; }
+        .input-bordered:focus { border-color: var(--theme-primary, #3B82F6); box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2); }
+        .input-underlined { border: none; border-bottom: 2px solid #D1D5DB; border-radius: 0; background: transparent; }
+        .input-underlined:focus { border-bottom-color: var(--theme-primary, #3B82F6); box-shadow: none; }
+        .input-filled { border: none; background-color: #F3F4F6; border-radius: 0.5rem; }
+        .input-filled:focus { background-color: #E5E7EB; box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2); }
         
-        /* Button styles based on theme */
+        /* Button styles */
         .btn-rounded { border-radius: 0.5rem; }
         .btn-pill { border-radius: 9999px; }
         .btn-square { border-radius: 0; }
+        
+        /* Slider styles */
+        input[type="range"] { -webkit-appearance: none; background: transparent; }
+        input[type="range"]::-webkit-slider-runnable-track { height: 8px; background: #E5E7EB; border-radius: 4px; }
+        input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; background: var(--theme-primary, #3B82F6); border-radius: 50%; margin-top: -6px; cursor: pointer; }
+        
+        /* Signature canvas */
+        .signature-canvas { border: 2px dashed #D1D5DB; border-radius: 0.5rem; touch-action: none; }
+        .signature-canvas.signing { border-color: var(--theme-primary, #3B82F6); }
+        
+        /* Matrix table */
+        .matrix-table { border-collapse: collapse; width: 100%; }
+        .matrix-table th, .matrix-table td { padding: 0.75rem; text-align: center; border-bottom: 1px solid #E5E7EB; }
+        .matrix-table th:first-child, .matrix-table td:first-child { text-align: left; }
     </style>
 </head>
 <body class="h-full" 
@@ -93,147 +85,105 @@
     
     <!-- Loading state -->
     <div x-show="loading" class="h-full flex items-center justify-center">
-        <svg class="animate-spin h-8 w-8 text-blue-600" fill="none" viewBox="0 0 24 24">
+        <svg class="animate-spin h-8 w-8" :style="`color: ${theme.primaryColor}`" fill="none" viewBox="0 0 24 24">
             <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
             <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
         </svg>
     </div>
     
-    <!-- Background overlay for background images -->
+    <!-- Background overlay -->
     <div x-show="theme.backgroundImage && theme.backgroundOverlay > 0" 
-         class="fixed inset-0 pointer-events-none"
+         class="fixed inset-0 pointer-events-none z-0"
          :style="`background-color: rgba(0,0,0,${theme.backgroundOverlay / 100})`"></div>
     
+    <!-- Welcome Screen (Conversational Mode) -->
+    <div x-show="!loading && showWelcome && (mode === 'conversational' || mode === 'hybrid')" 
+         x-cloak 
+         class="h-full flex items-center justify-center p-8 relative z-10">
+        <div class="max-w-lg w-full text-center question-enter">
+            <div class="rounded-xl p-8 shadow-lg" :style="`background-color: ${theme.cardColor}`">
+                <h1 class="text-3xl font-bold mb-4" :style="`color: ${theme.textColor}`" x-text="form.title"></h1>
+                <p class="text-lg opacity-75 mb-8" :style="`color: ${theme.textColor}`" x-text="form.description"></p>
+                
+                <p class="text-sm opacity-60 mb-6" :style="`color: ${theme.textColor}`">
+                    <span x-text="totalQuestions"></span> questions • Takes about <span x-text="Math.max(1, Math.ceil(totalQuestions * 0.5))"></span> min
+                </p>
+                
+                <button @click="showWelcome = false"
+                        :class="getButtonClasses()"
+                        :style="`background-color: ${theme.primaryColor}; color: white;`"
+                        class="px-8 py-3 font-medium hover:opacity-90 transition-opacity">
+                    Start
+                    <svg class="w-5 h-5 inline ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7l5 5m0 0l-5 5m5-5H6"/>
+                    </svg>
+                </button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Thank You Screen -->
+    <div x-show="!loading && submitted" x-cloak class="h-full flex items-center justify-center p-8 relative z-10">
+        <div class="max-w-lg w-full text-center question-enter">
+            <div class="rounded-xl p-8 shadow-lg" :style="`background-color: ${theme.cardColor}`">
+                <div class="w-16 h-16 mx-auto mb-6 rounded-full flex items-center justify-center" :style="`background-color: ${theme.primaryColor}20`">
+                    <svg class="w-8 h-8" :style="`color: ${theme.primaryColor}`" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                    </svg>
+                </div>
+                <h1 class="text-2xl font-bold mb-2" :style="`color: ${theme.textColor}`">Thank You!</h1>
+                <p class="opacity-75" :style="`color: ${theme.textColor}`">Your response has been submitted successfully.</p>
+            </div>
+        </div>
+    </div>
+    
     <!-- Traditional Mode -->
-    <div x-show="!loading && mode === 'traditional'" x-cloak class="min-h-full py-8 px-4 relative z-10">
+    <div x-show="!loading && !submitted && !showWelcome && mode === 'traditional'" x-cloak class="min-h-full py-8 px-4 relative z-10">
         <div class="max-w-2xl mx-auto">
             <div class="rounded-xl shadow-lg overflow-hidden" :style="`background-color: ${theme.cardColor}`">
                 <!-- Header -->
                 <div class="p-8 border-b border-gray-100">
                     <h1 class="text-2xl font-bold" :style="`color: ${theme.textColor}`" x-text="form.title"></h1>
                     <p class="mt-2 opacity-75" :style="`color: ${theme.textColor}`" x-text="form.description"></p>
+                    <!-- Progress -->
+                    <div class="mt-4 h-2 bg-gray-200 rounded-full overflow-hidden">
+                        <div class="h-full transition-all duration-300" :style="`width: ${progress}%; background-color: ${theme.primaryColor}`"></div>
+                    </div>
                 </div>
                 
-                <!-- Form content -->
+                <!-- Form -->
                 <form @submit.prevent="submitForm()" class="p-8">
                     <template x-for="(section, sIndex) in form.sections" :key="section.id">
-                        <div class="mb-8">
-                            <h2 class="text-lg font-semibold mb-4" :style="`color: ${theme.textColor}`" x-text="section.title"></h2>
+                        <div class="mb-8 section-enter" x-show="section.is_visible !== false">
+                            <!-- Section Header -->
+                            <template x-if="section.title && form.sections.length > 1">
+                                <div class="mb-6 pb-4 border-b border-gray-200">
+                                    <h2 class="text-lg font-semibold" :style="`color: ${theme.textColor}`" x-text="section.title"></h2>
+                                    <p x-show="section.description" class="text-sm opacity-60 mt-1" :style="`color: ${theme.textColor}`" x-text="section.description"></p>
+                                </div>
+                            </template>
                             
+                            <!-- Questions -->
                             <template x-for="(question, qIndex) in section.questions" :key="question.id">
-                                <div class="mb-6">
+                                <div class="mb-6" x-show="!isQuestionHidden(question.id)">
+                                    <!-- Question Label -->
                                     <label :for="`q_${question.id}`" class="block text-sm font-medium mb-2" :style="`color: ${theme.textColor}`">
                                         <span x-text="question.label"></span>
-                                        <span x-show="question.required" class="text-red-500 ml-1">*</span>
+                                        <span x-show="isQuestionRequired(question)" class="text-red-500 ml-1">*</span>
                                     </label>
-                                    
                                     <p x-show="question.description" class="text-sm opacity-60 mb-2" :style="`color: ${theme.textColor}`" x-text="question.description"></p>
                                     
-                                    <!-- Short text -->
-                                    <template x-if="question.type === 'short_text'">
-                                        <input type="text" 
-                                               :id="`q_${question.id}`"
-                                               x-model="answers[question.id]"
-                                               :required="question.required"
-                                               :placeholder="question.config?.placeholder"
-                                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
-                                    </template>
+                                    <!-- Question Components -->
+                                    <div x-html="renderQuestion(question)"></div>
                                     
-                                    <!-- Long text -->
-                                    <template x-if="question.type === 'long_text'">
-                                        <textarea :id="`q_${question.id}`"
-                                                  x-model="answers[question.id]"
-                                                  :required="question.required"
-                                                  :placeholder="question.config?.placeholder"
-                                                  rows="4"
-                                                  class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"></textarea>
-                                    </template>
-                                    
-                                    <!-- Email -->
-                                    <template x-if="question.type === 'email'">
-                                        <input type="email"
-                                               :id="`q_${question.id}`"
-                                               x-model="answers[question.id]"
-                                               :required="question.required"
-                                               :placeholder="question.config?.placeholder || 'email@example.com'"
-                                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
-                                    </template>
-                                    
-                                    <!-- Number -->
-                                    <template x-if="question.type === 'number'">
-                                        <input type="number"
-                                               :id="`q_${question.id}`"
-                                               x-model="answers[question.id]"
-                                               :required="question.required"
-                                               :min="question.config?.min"
-                                               :max="question.config?.max"
-                                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
-                                    </template>
-                                    
-                                    <!-- Date -->
-                                    <template x-if="question.type === 'date'">
-                                        <input type="date"
-                                               :id="`q_${question.id}`"
-                                               x-model="answers[question.id]"
-                                               :required="question.required"
-                                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
-                                    </template>
-                                    
-                                    <!-- Single choice (radio) -->
-                                    <template x-if="question.type === 'single_choice'">
-                                        <div class="space-y-2">
-                                            <template x-for="opt in question.options" :key="opt.id">
-                                                <label class="flex items-center gap-3 p-3 border border-gray-200 rounded-lg hover:bg-gray-50 cursor-pointer">
-                                                    <input type="radio"
-                                                           :name="`q_${question.id}`"
-                                                           :value="opt.value"
-                                                           x-model="answers[question.id]"
-                                                           :required="question.required"
-                                                           class="text-blue-600 focus:ring-blue-500">
-                                                    <span x-text="opt.label"></span>
-                                                </label>
-                                            </template>
-                                        </div>
-                                    </template>
-                                    
-                                    <!-- Multiple choice (checkbox) -->
-                                    <template x-if="question.type === 'multiple_choice'">
-                                        <div class="space-y-2">
-                                            <template x-for="opt in question.options" :key="opt.id">
-                                                <label class="flex items-center gap-3 p-3 border border-gray-200 rounded-lg hover:bg-gray-50 cursor-pointer">
-                                                    <input type="checkbox"
-                                                           :value="opt.value"
-                                                           x-model="answers[question.id]"
-                                                           class="text-blue-600 rounded focus:ring-blue-500">
-                                                    <span x-text="opt.label"></span>
-                                                </label>
-                                            </template>
-                                        </div>
-                                    </template>
-                                    
-                                    <!-- Dropdown -->
-                                    <template x-if="question.type === 'dropdown'">
-                                        <select :id="`q_${question.id}`"
-                                                x-model="answers[question.id]"
-                                                :required="question.is_required"
-                                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
-                                            <option value="">Select an option</option>
-                                            <template x-for="opt in question.options" :key="opt.id">
-                                                <option :value="opt.value" x-text="opt.label"></option>
-                                            </template>
-                                        </select>
-                                    </template>
-                                    
-                                    <!-- Validation error -->
-                                    <p x-show="errors[question.id]" 
-                                       class="mt-1 text-sm text-red-600" 
-                                       x-text="errors[question.id]"></p>
+                                    <!-- Validation Error -->
+                                    <p x-show="errors[question.id]" class="mt-1 text-sm text-red-600" x-text="errors[question.id]"></p>
                                 </div>
                             </template>
                         </div>
                     </template>
                     
-                    <!-- Submit button -->
+                    <!-- Submit Button -->
                     <button type="submit"
                             :disabled="submitting"
                             :class="getButtonClasses()"
@@ -254,274 +204,1032 @@
     </div>
     
     <!-- Conversational Mode -->
-    <div x-show="!loading && mode === 'conversational'" x-cloak class="h-full flex flex-col">
+    <div x-show="!loading && !submitted && !showWelcome && mode === 'conversational'" x-cloak class="h-full flex flex-col relative z-10">
         <!-- Progress bar -->
-        <div class="fixed top-0 left-0 right-0 h-1 bg-gray-200">
-            <div class="h-full bg-blue-600 transition-all duration-300" 
-                 :style="`width: ${progress}%`"></div>
+        <div class="fixed top-0 left-0 right-0 h-1 bg-gray-200 z-20">
+            <div class="h-full transition-all duration-300" :style="`width: ${progress}%; background-color: ${theme.primaryColor}`"></div>
         </div>
         
         <!-- Question container -->
-        <div class="flex-1 flex items-center justify-center p-8">
+        <div class="flex-1 flex items-center justify-center p-8 pt-12">
             <div class="max-w-xl w-full question-enter" :key="currentQuestionIndex">
                 <template x-if="currentQuestion">
                     <div>
-                        <p class="text-sm text-gray-500 mb-2">
+                        <p class="text-sm opacity-60 mb-2" :style="`color: ${theme.textColor}`">
                             Question <span x-text="currentQuestionIndex + 1"></span> of <span x-text="totalQuestions"></span>
                         </p>
                         
-                        <h2 class="text-2xl font-bold text-gray-900 mb-2" x-text="currentQuestion.label"></h2>
+                        <h2 class="text-2xl font-bold mb-2" :style="`color: ${theme.textColor}`">
+                            <span x-text="currentQuestion.label"></span>
+                            <span x-show="currentQuestion.required" class="text-red-500">*</span>
+                        </h2>
                         
-                        <p x-show="currentQuestion.description" class="text-gray-600 mb-6" x-text="currentQuestion.description"></p>
+                        <p x-show="currentQuestion.description" class="opacity-60 mb-6" :style="`color: ${theme.textColor}`" x-text="currentQuestion.description"></p>
                         
-                        <div class="mt-8">
-                            <!-- Render input based on type (same as traditional) -->
-                            <template x-if="currentQuestion.type === 'short_text'">
-                                <input type="text"
-                                       x-model="answers[currentQuestion.id]"
-                                       @keydown.enter="nextQuestion()"
-                                       :placeholder="currentQuestion.config?.placeholder || 'Type your answer...'"
-                                       class="w-full text-xl px-0 py-4 border-0 border-b-2 border-gray-300 focus:border-blue-600 focus:ring-0 bg-transparent"
-                                       autofocus>
-                            </template>
-                            
-                            <template x-if="currentQuestion.type === 'long_text'">
-                                <textarea x-model="answers[currentQuestion.id]"
-                                          :placeholder="currentQuestion.config?.placeholder || 'Type your answer...'"
-                                          rows="4"
-                                          class="w-full text-lg px-4 py-3 border-2 border-gray-300 rounded-lg focus:border-blue-600 focus:ring-0"></textarea>
-                            </template>
-                            
-                            <template x-if="currentQuestion.type === 'single_choice'">
-                                <div class="space-y-3">
-                                    <template x-for="(opt, i) in currentQuestion.options" :key="opt.id">
-                                        <button type="button"
-                                                @click="answers[currentQuestion.id] = opt.value; setTimeout(() => nextQuestion(), 300)"
-                                                :class="answers[currentQuestion.id] === opt.value ? 'border-blue-600 bg-blue-50' : 'border-gray-200 hover:border-gray-300'"
-                                                class="w-full flex items-center gap-4 p-4 text-left border-2 rounded-lg transition-colors">
-                                            <span class="flex-shrink-0 w-8 h-8 flex items-center justify-center rounded bg-gray-100 text-sm font-medium"
-                                                  x-text="String.fromCharCode(65 + i)"></span>
-                                            <span x-text="opt.label"></span>
-                                        </button>
-                                    </template>
-                                </div>
-                            </template>
-                        </div>
+                        <div class="mt-8" x-html="renderQuestionConversational(currentQuestion)"></div>
                         
                         <!-- Error message -->
-                        <p x-show="errors[currentQuestion.id]" 
-                           class="mt-4 text-red-600" 
-                           x-text="errors[currentQuestion.id]"></p>
+                        <p x-show="errors[currentQuestion.id]" class="mt-4 text-red-600" x-text="errors[currentQuestion.id]"></p>
                     </div>
                 </template>
             </div>
         </div>
         
         <!-- Navigation -->
-        <div class="flex-shrink-0 p-4 border-t border-gray-200 bg-white">
+        <div class="flex-shrink-0 p-4 border-t bg-white/80 backdrop-blur">
             <div class="max-w-xl mx-auto flex items-center justify-between">
                 <button @click="prevQuestion()"
                         :disabled="currentQuestionIndex === 0"
-                        class="flex items-center gap-2 px-4 py-2 text-gray-600 hover:text-gray-900 disabled:opacity-30 disabled:cursor-not-allowed">
+                        class="flex items-center gap-2 px-4 py-2 rounded-lg hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed"
+                        :style="`color: ${theme.textColor}`">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
                     </svg>
                     Back
                 </button>
                 
-                <template x-if="currentQuestionIndex < totalQuestions - 1">
-                    <button @click="nextQuestion()"
-                            class="flex items-center gap-2 px-6 py-2 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700">
-                        Next
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
-                        </svg>
-                    </button>
-                </template>
-                
-                <template x-if="currentQuestionIndex === totalQuestions - 1">
-                    <button @click="submitForm()"
-                            :disabled="submitting"
-                            class="flex items-center gap-2 px-6 py-2 bg-green-600 text-white font-medium rounded-lg hover:bg-green-700 disabled:opacity-50">
-                        <span x-show="!submitting">Submit</span>
-                        <span x-show="submitting">Submitting...</span>
-                    </button>
-                </template>
+                <button @click="currentQuestionIndex === totalQuestions - 1 ? submitForm() : nextQuestion()"
+                        :disabled="submitting"
+                        :class="getButtonClasses()"
+                        :style="`background-color: ${theme.primaryColor}; color: white;`"
+                        class="flex items-center gap-2 px-6 py-2 font-medium disabled:opacity-50 hover:opacity-90 transition-opacity">
+                    <span x-text="currentQuestionIndex === totalQuestions - 1 ? 'Submit' : 'Next'"></span>
+                    <svg x-show="currentQuestionIndex < totalQuestions - 1" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+                    </svg>
+                </button>
             </div>
         </div>
     </div>
     
-    <!-- Success screen -->
-    <div x-show="submitted" x-cloak class="h-full flex items-center justify-center p-8 relative z-10">
-        <div class="text-center p-8 rounded-xl" :style="`background-color: ${theme.cardColor}`">
-            <div class="inline-flex items-center justify-center w-16 h-16 rounded-full mb-6"
-                 :style="`background-color: ${theme.primaryColor}20`">
-                <svg class="w-8 h-8" :style="`color: ${theme.primaryColor}`" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
-                </svg>
+    <!-- Hybrid Mode -->
+    <div x-show="!loading && !submitted && !showWelcome && mode === 'hybrid'" x-cloak class="min-h-full relative z-10">
+        <template x-for="(section, sIndex) in form.sections" :key="section.id">
+            <div x-show="currentSectionIndex === sIndex && section.is_visible !== false" class="section-enter">
+                <!-- Section in Traditional Mode -->
+                <template x-if="section.mode === 'traditional'">
+                    <div class="min-h-screen py-8 px-4">
+                        <div class="max-w-2xl mx-auto">
+                            <div class="rounded-xl shadow-lg overflow-hidden" :style="`background-color: ${theme.cardColor}`">
+                                <!-- Progress -->
+                                <div class="h-1 bg-gray-200">
+                                    <div class="h-full transition-all duration-300" :style="`width: ${sectionProgress}%; background-color: ${theme.primaryColor}`"></div>
+                                </div>
+                                
+                                <!-- Header -->
+                                <div class="p-6 border-b border-gray-100">
+                                    <p class="text-sm opacity-60 mb-1" :style="`color: ${theme.textColor}`">
+                                        Section <span x-text="sIndex + 1"></span> of <span x-text="form.sections.length"></span>
+                                    </p>
+                                    <h2 class="text-xl font-bold" :style="`color: ${theme.textColor}`" x-text="section.title"></h2>
+                                    <p x-show="section.description" class="text-sm opacity-60 mt-1" :style="`color: ${theme.textColor}`" x-text="section.description"></p>
+                                </div>
+                                
+                                <!-- Questions -->
+                                <div class="p-6 space-y-6">
+                                    <template x-for="(question, qIndex) in section.questions" :key="question.id">
+                                        <div x-show="question.is_visible !== false">
+                                            <label class="block text-sm font-medium mb-2" :style="`color: ${theme.textColor}`">
+                                                <span x-text="question.label"></span>
+                                                <span x-show="question.required" class="text-red-500 ml-1">*</span>
+                                            </label>
+                                            <p x-show="question.description" class="text-sm opacity-60 mb-2" :style="`color: ${theme.textColor}`" x-text="question.description"></p>
+                                            <div x-html="renderQuestion(question)"></div>
+                                            <p x-show="errors[question.id]" class="mt-1 text-sm text-red-600" x-text="errors[question.id]"></p>
+                                        </div>
+                                    </template>
+                                </div>
+                                
+                                <!-- Navigation -->
+                                <div class="p-6 border-t border-gray-100 flex justify-between">
+                                    <button @click="prevSection()"
+                                            x-show="sIndex > 0"
+                                            class="px-4 py-2 rounded-lg hover:bg-gray-100"
+                                            :style="`color: ${theme.textColor}`">
+                                        ← Previous
+                                    </button>
+                                    <div x-show="sIndex === 0"></div>
+                                    <button @click="sIndex === form.sections.length - 1 ? submitForm() : nextSection()"
+                                            :disabled="submitting"
+                                            :class="getButtonClasses()"
+                                            :style="`background-color: ${theme.primaryColor}; color: white;`"
+                                            class="px-6 py-2 font-medium disabled:opacity-50 hover:opacity-90">
+                                        <span x-text="sIndex === form.sections.length - 1 ? 'Submit' : 'Continue'"></span>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+                
+                <!-- Section in Conversational Mode -->
+                <template x-if="section.mode === 'conversational'">
+                    <div class="h-screen flex flex-col">
+                        <!-- Progress -->
+                        <div class="h-1 bg-gray-200">
+                            <div class="h-full transition-all duration-300" :style="`width: ${sectionProgress}%; background-color: ${theme.primaryColor}`"></div>
+                        </div>
+                        
+                        <!-- Question -->
+                        <div class="flex-1 flex items-center justify-center p-8">
+                            <div class="max-w-xl w-full question-enter" :key="sectionQuestionIndex">
+                                <template x-if="currentSectionQuestion">
+                                    <div>
+                                        <p class="text-sm opacity-60 mb-2" :style="`color: ${theme.textColor}`">
+                                            Section <span x-text="sIndex + 1"></span> • Question <span x-text="sectionQuestionIndex + 1"></span> of <span x-text="section.questions.length"></span>
+                                        </p>
+                                        
+                                        <h2 class="text-2xl font-bold mb-2" :style="`color: ${theme.textColor}`">
+                                            <span x-text="currentSectionQuestion.label"></span>
+                                            <span x-show="currentSectionQuestion.required" class="text-red-500">*</span>
+                                        </h2>
+                                        
+                                        <p x-show="currentSectionQuestion.description" class="opacity-60 mb-6" :style="`color: ${theme.textColor}`" x-text="currentSectionQuestion.description"></p>
+                                        
+                                        <div class="mt-8" x-html="renderQuestionConversational(currentSectionQuestion)"></div>
+                                        
+                                        <p x-show="errors[currentSectionQuestion.id]" class="mt-4 text-red-600" x-text="errors[currentSectionQuestion.id]"></p>
+                                    </div>
+                                </template>
+                            </div>
+                        </div>
+                        
+                        <!-- Navigation -->
+                        <div class="p-4 border-t bg-white/80 backdrop-blur">
+                            <div class="max-w-xl mx-auto flex items-center justify-between">
+                                <button @click="prevHybridQuestion()"
+                                        :disabled="sIndex === 0 && sectionQuestionIndex === 0"
+                                        class="flex items-center gap-2 px-4 py-2 rounded-lg hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed"
+                                        :style="`color: ${theme.textColor}`">
+                                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+                                    </svg>
+                                    Back
+                                </button>
+                                
+                                <button @click="nextHybridQuestion()"
+                                        :disabled="submitting"
+                                        :class="getButtonClasses()"
+                                        :style="`background-color: ${theme.primaryColor}; color: white;`"
+                                        class="flex items-center gap-2 px-6 py-2 font-medium disabled:opacity-50 hover:opacity-90 transition-opacity">
+                                    <span x-text="isLastQuestion() ? 'Submit' : 'Next'"></span>
+                                    <svg x-show="!isLastQuestion()" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+                                    </svg>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </template>
             </div>
-            <h2 class="text-2xl font-bold mb-2" :style="`color: ${theme.textColor}`">Thank you!</h2>
-            <p :style="`color: ${theme.textColor}; opacity: 0.75`" x-text="form.thank_you_message || 'Your response has been submitted successfully.'"></p>
-        </div>
+        </template>
     </div>
 
-    <script>
-        function publicForm(formId, mode) {
-            return {
-                formId: formId,
-                mode: mode,
-                form: { sections: [] },
-                answers: {},
-                errors: {},
-                loading: true,
-                submitting: false,
-                submitted: false,
-                currentQuestionIndex: 0,
-                allQuestions: [],
+<script>
+function publicForm(formId, mode) {
+    return {
+        formId: formId,
+        mode: mode,
+        form: null,
+        loading: true,
+        submitting: false,
+        submitted: false,
+        showWelcome: mode === 'conversational' || mode === 'hybrid',
+        answers: {},
+        errors: {},
+        
+        // Conversational mode
+        currentQuestionIndex: 0,
+        allQuestions: [],
+        
+        // Hybrid mode
+        currentSectionIndex: 0,
+        sectionQuestionIndex: 0,
+        
+        // Theme
+        theme: {
+            primaryColor: '#3B82F6',
+            backgroundColor: '#F9FAFB',
+            textColor: '#111827',
+            cardColor: '#FFFFFF',
+            fontFamily: 'Inter, sans-serif',
+            fontSize: '16px',
+            inputStyle: 'bordered',
+            buttonStyle: 'rounded',
+            backgroundImage: '',
+            backgroundOverlay: 0
+        },
+        
+        // Signature pads storage
+        signaturePads: {},
+        
+        // Logic rules
+        logicRules: [],
+        hiddenQuestions: [],
+        requiredQuestions: [],
+        jumpToSection: null,
+        
+        async init() {
+            try {
+                const response = await fetch(`/api/forms/${this.formId}/public/`);
+                const data = await response.json();
                 
-                // Default theme
-                theme: {
-                    primaryColor: '#3B82F6',
-                    backgroundColor: '#F9FAFB',
-                    textColor: '#111827',
-                    cardColor: '#FFFFFF',
-                    fontFamily: 'Inter, sans-serif',
-                    fontSize: '16px',
-                    buttonStyle: 'rounded',
-                    inputStyle: 'bordered',
-                    backgroundImage: '',
-                    backgroundOverlay: 0
-                },
-                
-                async init() {
-                    try {
-                        // Fetch form structure (public endpoint)
-                        const response = await fetch(`/api/forms/${this.formId}/public/`);
-                        const data = await response.json();
-                        this.form = data.data;
-                        
-                        // Apply theme if present
-                        if (this.form.theme) {
-                            this.theme = { ...this.theme, ...this.form.theme };
-                        }
-                        
-                        // Flatten questions for conversational mode
-                        this.form.sections.forEach(section => {
-                            section.questions.forEach(q => {
+                if (data.success) {
+                    this.form = data.data;
+                    
+                    // Apply theme
+                    if (this.form.theme) {
+                        this.theme = { ...this.theme, ...this.form.theme };
+                    }
+                    
+                    // Store logic rules
+                    this.logicRules = this.form.logic_rules || [];
+                    
+                    // Flatten questions for conversational mode
+                    this.allQuestions = [];
+                    this.form.sections.forEach(section => {
+                        section.questions.forEach(q => {
+                            if (q.is_visible !== false) {
                                 this.allQuestions.push(q);
-                                // Initialize multiple choice as array
-                                if (q.type === 'multiple_choice') {
-                                    this.answers[q.id] = [];
-                                }
-                            });
-                        });
-                    } catch (error) {
-                        console.error('Failed to load form:', error);
-                    } finally {
-                        this.loading = false;
-                    }
-                },
-                
-                getInputClasses() {
-                    const style = this.theme.inputStyle || 'bordered';
-                    const base = 'w-full px-4 py-2 transition-colors outline-none';
-                    
-                    switch (style) {
-                        case 'underlined':
-                            return `${base} input-underlined`;
-                        case 'filled':
-                            return `${base} input-filled`;
-                        default:
-                            return `${base} input-bordered`;
-                    }
-                },
-                
-                getButtonClasses() {
-                    const style = this.theme.buttonStyle || 'rounded';
-                    
-                    switch (style) {
-                        case 'pill':
-                            return 'btn-pill';
-                        case 'square':
-                            return 'btn-square';
-                        default:
-                            return 'btn-rounded';
-                    }
-                },
-                
-                get currentQuestion() {
-                    return this.allQuestions[this.currentQuestionIndex];
-                },
-                
-                get totalQuestions() {
-                    return this.allQuestions.length;
-                },
-                
-                get progress() {
-                    if (this.totalQuestions === 0) return 0;
-                    return Math.round(((this.currentQuestionIndex + 1) / this.totalQuestions) * 100);
-                },
-                
-                nextQuestion() {
-                    if (this.currentQuestionIndex < this.totalQuestions - 1) {
-                        // Validate current question if required
-                        const q = this.currentQuestion;
-                        if (q.required && !this.answers[q.id]) {
-                            this.errors[q.id] = 'This field is required';
-                            return;
-                        }
-                        this.errors[q.id] = null;
-                        this.currentQuestionIndex++;
-                    }
-                },
-                
-                prevQuestion() {
-                    if (this.currentQuestionIndex > 0) {
-                        this.currentQuestionIndex--;
-                    }
-                },
-                
-                async submitForm() {
-                    this.submitting = true;
-                    this.errors = {};
-                    
-                    // Validate all required fields
-                    let hasErrors = false;
-                    this.allQuestions.forEach(q => {
-                        if (q.required) {
-                            const answer = this.answers[q.id];
-                            if (!answer || (Array.isArray(answer) && answer.length === 0)) {
-                                this.errors[q.id] = 'This field is required';
-                                hasErrors = true;
                             }
+                        });
+                    });
+                    
+                    // Initialize answers for checkbox questions
+                    this.allQuestions.forEach(q => {
+                        if (q.type === 'checkbox') {
+                            this.answers[q.id] = [];
                         }
                     });
                     
-                    if (hasErrors) {
-                        this.submitting = false;
-                        return;
-                    }
+                    // Initial logic evaluation
+                    this.evaluateLogic();
                     
-                    try {
-                        // Submit response (will implement in Phase 5)
-                        await fetch(`/api/forms/${this.formId}/responses/`, {
-                            method: 'POST',
-                            headers: {
-                                'Content-Type': 'application/json',
-                                'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content
-                            },
-                            body: JSON.stringify({ answers: this.answers })
-                        });
-                        
-                        this.submitted = true;
-                    } catch (error) {
-                        console.error('Submit failed:', error);
-                    } finally {
-                        this.submitting = false;
-                    }
+                    // Watch for answer changes
+                    this.$watch('answers', () => {
+                        this.evaluateLogic();
+                    }, { deep: true });
                 }
-            };
+            } catch (error) {
+                console.error('Failed to load form:', error);
+            } finally {
+                this.loading = false;
+            }
+        },
+        
+        get totalQuestions() {
+            return this.allQuestions.length;
+        },
+        
+        get currentQuestion() {
+            return this.allQuestions[this.currentQuestionIndex];
+        },
+        
+        get currentSectionQuestion() {
+            if (!this.form?.sections[this.currentSectionIndex]) return null;
+            return this.form.sections[this.currentSectionIndex].questions[this.sectionQuestionIndex];
+        },
+        
+        get progress() {
+            if (this.mode === 'conversational') {
+                return this.totalQuestions > 0 ? ((this.currentQuestionIndex + 1) / this.totalQuestions) * 100 : 0;
+            }
+            // Traditional mode - calculate based on answered questions
+            const answered = Object.keys(this.answers).filter(k => {
+                const val = this.answers[k];
+                return val !== '' && val !== null && val !== undefined && 
+                       (Array.isArray(val) ? val.length > 0 : true);
+            }).length;
+            return this.totalQuestions > 0 ? (answered / this.totalQuestions) * 100 : 0;
+        },
+        
+        get sectionProgress() {
+            if (!this.form?.sections[this.currentSectionIndex]) return 0;
+            const section = this.form.sections[this.currentSectionIndex];
+            if (section.mode === 'conversational') {
+                return ((this.sectionQuestionIndex + 1) / section.questions.length) * 100;
+            }
+            return ((this.currentSectionIndex + 1) / this.form.sections.length) * 100;
+        },
+        
+        // Navigation methods
+        nextQuestion() {
+            if (this.validateCurrentQuestion()) {
+                if (this.currentQuestionIndex < this.totalQuestions - 1) {
+                    this.currentQuestionIndex++;
+                }
+            }
+        },
+        
+        prevQuestion() {
+            if (this.currentQuestionIndex > 0) {
+                this.currentQuestionIndex--;
+            }
+        },
+        
+        nextSection() {
+            if (this.validateSectionQuestions()) {
+                if (this.currentSectionIndex < this.form.sections.length - 1) {
+                    this.currentSectionIndex++;
+                    this.sectionQuestionIndex = 0;
+                }
+            }
+        },
+        
+        prevSection() {
+            if (this.currentSectionIndex > 0) {
+                this.currentSectionIndex--;
+                this.sectionQuestionIndex = 0;
+            }
+        },
+        
+        nextHybridQuestion() {
+            const section = this.form.sections[this.currentSectionIndex];
+            if (!this.validateCurrentSectionQuestion()) return;
+            
+            if (this.sectionQuestionIndex < section.questions.length - 1) {
+                this.sectionQuestionIndex++;
+            } else if (this.currentSectionIndex < this.form.sections.length - 1) {
+                this.currentSectionIndex++;
+                this.sectionQuestionIndex = 0;
+            } else {
+                this.submitForm();
+            }
+        },
+        
+        prevHybridQuestion() {
+            if (this.sectionQuestionIndex > 0) {
+                this.sectionQuestionIndex--;
+            } else if (this.currentSectionIndex > 0) {
+                this.currentSectionIndex--;
+                const prevSection = this.form.sections[this.currentSectionIndex];
+                this.sectionQuestionIndex = prevSection.questions.length - 1;
+            }
+        },
+        
+        isLastQuestion() {
+            const section = this.form.sections[this.currentSectionIndex];
+            return this.currentSectionIndex === this.form.sections.length - 1 && 
+                   this.sectionQuestionIndex === section.questions.length - 1;
+        },
+        
+        // Validation
+        validateCurrentQuestion() {
+            const q = this.currentQuestion;
+            return this.validateQuestion(q);
+        },
+        
+        validateCurrentSectionQuestion() {
+            const q = this.currentSectionQuestion;
+            return this.validateQuestion(q);
+        },
+        
+        validateQuestion(q) {
+            if (!q) return true;
+            
+            // Skip validation for hidden questions
+            if (this.isQuestionHidden(q.id)) return true;
+
+            const value = this.answers[q.id];
+            delete this.errors[q.id];
+
+            // Check required (base or logic-based)
+            if (this.isQuestionRequired(q)) {
+                if (value === undefined || value === null || value === '' ||
+                    (Array.isArray(value) && value.length === 0)) {
+                    this.errors[q.id] = 'This field is required';
+                    return false;
+                }
+            }
+            
+            // Type-specific validation
+            if (value && q.type === 'email') {
+                const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+                if (!emailRegex.test(value)) {
+                    this.errors[q.id] = 'Please enter a valid email address';
+                    return false;
+                }
+            }
+            
+            if (value && q.type === 'phone') {
+                const phoneRegex = /^[\d\s\-\+\(\)]{7,20}$/;
+                if (!phoneRegex.test(value)) {
+                    this.errors[q.id] = 'Please enter a valid phone number';
+                    return false;
+                }
+            }
+            
+            if (value && q.type === 'number') {
+                const num = parseFloat(value);
+                if (q.config?.min !== undefined && num < q.config.min) {
+                    this.errors[q.id] = `Minimum value is ${q.config.min}`;
+                    return false;
+                }
+                if (q.config?.max !== undefined && num > q.config.max) {
+                    this.errors[q.id] = `Maximum value is ${q.config.max}`;
+                    return false;
+                }
+            }
+            
+            return true;
+        },
+        
+        validateSectionQuestions() {
+            const section = this.form.sections[this.currentSectionIndex];
+            let valid = true;
+            section.questions.forEach(q => {
+                if (!this.validateQuestion(q)) valid = false;
+            });
+            return valid;
+        },
+        
+        validateAllQuestions() {
+            let valid = true;
+            this.allQuestions.forEach(q => {
+                if (!this.validateQuestion(q)) valid = false;
+            });
+            return valid;
+        },
+        
+        // Submit
+        async submitForm() {
+            if (!this.validateAllQuestions()) {
+                return;
+            }
+            
+            this.submitting = true;
+            
+            try {
+                // Collect signature data
+                Object.keys(this.signaturePads).forEach(qId => {
+                    const pad = this.signaturePads[qId];
+                    if (pad && !pad.isEmpty()) {
+                        this.answers[qId] = pad.toDataURL();
+                    }
+                });
+                
+                const response = await fetch(`/api/forms/${this.formId}/submit/`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content
+                    },
+                    body: JSON.stringify({ answers: this.answers })
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    this.submitted = true;
+                } else {
+                    if (data.errors) {
+                        this.errors = data.errors;
+                    }
+                    alert(data.message || 'Failed to submit form');
+                }
+            } catch (error) {
+                console.error('Submit error:', error);
+                alert('Failed to submit form. Please try again.');
+            } finally {
+                this.submitting = false;
+            }
+        },
+        
+        // Render helpers
+        getInputClasses() {
+            const base = 'w-full px-4 py-2 outline-none transition-all ';
+            const style = this.theme.inputStyle || 'bordered';
+            return base + `input-${style}`;
+        },
+        
+        getButtonClasses() {
+            const style = this.theme.buttonStyle || 'rounded';
+            return `btn-${style}`;
+        },
+        
+        // Render question component (Traditional mode)
+        renderQuestion(q) {
+            const id = `q_${q.id}`;
+            const inputClass = this.getInputClasses();
+            
+            switch (q.type) {
+                case 'text_short':
+                    return `<input type="text" id="${id}" x-model="answers[${q.id}]" 
+                            placeholder="${q.config?.placeholder || ''}" class="${inputClass}">`;
+                
+                case 'text_long':
+                    return `<textarea id="${id}" x-model="answers[${q.id}]" rows="4"
+                            placeholder="${q.config?.placeholder || ''}" class="${inputClass}"></textarea>`;
+                
+                case 'number':
+                    return `<input type="number" id="${id}" x-model="answers[${q.id}]"
+                            min="${q.config?.min || ''}" max="${q.config?.max || ''}" 
+                            step="${q.config?.step || 'any'}" class="${inputClass}">`;
+                
+                case 'email':
+                    return `<input type="email" id="${id}" x-model="answers[${q.id}]"
+                            placeholder="${q.config?.placeholder || 'email@example.com'}" class="${inputClass}">`;
+                
+                case 'phone':
+                    return `<input type="tel" id="${id}" x-model="answers[${q.id}]"
+                            placeholder="${q.config?.placeholder || '+1 (555) 000-0000'}" class="${inputClass}">`;
+                
+                case 'radio':
+                    return this.renderRadio(q);
+                
+                case 'checkbox':
+                    return this.renderCheckbox(q);
+                
+                case 'dropdown':
+                    return this.renderDropdown(q);
+                
+                case 'dropdown_dynamic':
+                    return this.renderDropdown(q); // Same UI, data loaded dynamically
+                
+                case 'dropdown_cascade':
+                    return this.renderDropdown(q); // Cascading handled separately
+                
+                case 'image_choice':
+                    return this.renderImageChoice(q);
+                
+                case 'slider':
+                    return this.renderSlider(q);
+                
+                case 'signature':
+                    return this.renderSignature(q);
+                
+                case 'geolocation':
+                    return this.renderGeolocation(q);
+                
+                case 'file_upload':
+                    return this.renderFileUpload(q);
+                
+                case 'matrix':
+                    return this.renderMatrix(q);
+                
+                case 'section_header':
+                    return `<div class="py-2 border-b-2" style="border-color: var(--theme-primary)">
+                        <span class="text-lg font-semibold" style="color: var(--theme-text)">${q.config?.text || ''}</span>
+                    </div>`;
+                
+                case 'content_image':
+                    return `<img src="${q.config?.url || ''}" alt="${q.config?.alt || ''}" 
+                            class="max-w-full rounded-lg">`;
+                
+                case 'content_video':
+                    return `<div class="aspect-video bg-gray-100 rounded-lg flex items-center justify-center">
+                        <iframe src="${q.config?.url || ''}" class="w-full h-full rounded-lg" allowfullscreen></iframe>
+                    </div>`;
+                
+                case 'content_html':
+                    return `<div class="prose max-w-none">${q.config?.html || ''}</div>`;
+                
+                default:
+                    return `<input type="text" id="${id}" x-model="answers[${q.id}]" class="${inputClass}">`;
+            }
+        },
+        
+        renderRadio(q) {
+            const options = q.options || [];
+            return `<div class="space-y-2">
+                ${options.map(opt => `
+                    <label class="flex items-center gap-3 p-3 border border-gray-200 rounded-lg hover:bg-gray-50 cursor-pointer transition-colors">
+                        <input type="radio" name="q_${q.id}" value="${opt.value}" 
+                               x-model="answers[${q.id}]"
+                               style="accent-color: var(--theme-primary)"
+                               class="w-4 h-4">
+                        <span>${opt.label}</span>
+                    </label>
+                `).join('')}
+            </div>`;
+        },
+        
+        renderCheckbox(q) {
+            const options = q.options || [];
+            return `<div class="space-y-2">
+                ${options.map(opt => `
+                    <label class="flex items-center gap-3 p-3 border border-gray-200 rounded-lg hover:bg-gray-50 cursor-pointer transition-colors">
+                        <input type="checkbox" value="${opt.value}" 
+                               x-model="answers[${q.id}]"
+                               style="accent-color: var(--theme-primary)"
+                               class="w-4 h-4 rounded">
+                        <span>${opt.label}</span>
+                    </label>
+                `).join('')}
+            </div>`;
+        },
+        
+        renderDropdown(q) {
+            const options = q.options || [];
+            return `<select x-model="answers[${q.id}]" class="${this.getInputClasses()}">
+                <option value="">Select an option</option>
+                ${options.map(opt => `<option value="${opt.value}">${opt.label}</option>`).join('')}
+            </select>`;
+        },
+        
+        renderImageChoice(q) {
+            const options = q.options || [];
+            return `<div class="grid grid-cols-2 md:grid-cols-3 gap-4">
+                ${options.map(opt => `
+                    <label class="relative cursor-pointer group">
+                        <input type="radio" name="q_${q.id}" value="${opt.value}"
+                               x-model="answers[${q.id}]" class="sr-only peer">
+                        <div class="border-2 rounded-lg overflow-hidden transition-all peer-checked:border-blue-600 peer-checked:ring-2 peer-checked:ring-blue-200">
+                            <img src="${opt.image_url || ''}" alt="${opt.label}" class="w-full h-32 object-cover">
+                            <div class="p-2 text-center text-sm">${opt.label}</div>
+                        </div>
+                    </label>
+                `).join('')}
+            </div>`;
+        },
+        
+        renderSlider(q) {
+            const min = q.config?.min || 0;
+            const max = q.config?.max || 100;
+            const step = q.config?.step || 1;
+            return `<div>
+                <input type="range" x-model="answers[${q.id}]" min="${min}" max="${max}" step="${step}"
+                       class="w-full">
+                <div class="flex justify-between text-sm text-gray-500 mt-1">
+                    <span>${min}</span>
+                    <span x-text="answers[${q.id}] || ${min}" class="font-medium" style="color: var(--theme-primary)"></span>
+                    <span>${max}</span>
+                </div>
+            </div>`;
+        },
+        
+        renderSignature(q) {
+            return `<div class="space-y-2">
+                <canvas id="sig_${q.id}" class="signature-canvas w-full h-40 bg-white"
+                        x-init="initSignaturePad(${q.id})"></canvas>
+                <button type="button" @click="clearSignature(${q.id})" 
+                        class="text-sm text-gray-500 hover:text-gray-700">Clear signature</button>
+            </div>`;
+        },
+        
+        renderGeolocation(q) {
+            return `<div class="space-y-2">
+                <button type="button" @click="getLocation(${q.id})"
+                        class="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 flex items-center gap-2">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/>
+                    </svg>
+                    Get my location
+                </button>
+                <p x-show="answers[${q.id}]" class="text-sm text-gray-600" x-text="answers[${q.id}]"></p>
+            </div>`;
+        },
+        
+        renderFileUpload(q) {
+            const accept = q.config?.allowed_types?.join(',') || '*/*';
+            const maxSize = q.config?.max_size || 5;
+            return `<div class="space-y-2">
+                <label class="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-gray-300 rounded-lg cursor-pointer hover:bg-gray-50 transition-colors">
+                    <div class="flex flex-col items-center justify-center pt-5 pb-6">
+                        <svg class="w-8 h-8 text-gray-400 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+                        </svg>
+                        <p class="text-sm text-gray-500">Click to upload (max ${maxSize}MB)</p>
+                    </div>
+                    <input type="file" class="hidden" accept="${accept}" @change="handleFileUpload($event, ${q.id})">
+                </label>
+                <p x-show="answers[${q.id}]" class="text-sm text-green-600">File selected: <span x-text="answers[${q.id}]?.name"></span></p>
+            </div>`;
+        },
+        
+        renderMatrix(q) {
+            const rows = q.config?.rows || [];
+            const columns = q.config?.columns || [];
+            return `<div class="overflow-x-auto">
+                <table class="matrix-table">
+                    <thead>
+                        <tr>
+                            <th></th>
+                            ${columns.map(col => `<th>${col}</th>`).join('')}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${rows.map((row, ri) => `
+                            <tr>
+                                <td class="font-medium">${row}</td>
+                                ${columns.map((col, ci) => `
+                                    <td>
+                                        <input type="radio" name="q_${q.id}_${ri}" value="${col}"
+                                               @change="setMatrixAnswer(${q.id}, ${ri}, '${col}')"
+                                               style="accent-color: var(--theme-primary)">
+                                    </td>
+                                `).join('')}
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            </div>`;
+        },
+        
+        // Conversational mode rendering (larger, centered)
+        renderQuestionConversational(q) {
+            const id = `q_${q.id}`;
+            
+            switch (q.type) {
+                case 'text_short':
+                    return `<input type="text" x-model="answers[${q.id}]" @keydown.enter="nextQuestion()"
+                            placeholder="${q.config?.placeholder || 'Type your answer...'}"
+                            class="w-full text-xl px-0 py-4 border-0 border-b-2 border-gray-300 focus:border-blue-600 focus:ring-0 bg-transparent"
+                            autofocus>`;
+                
+                case 'text_long':
+                    return `<textarea x-model="answers[${q.id}]" rows="4"
+                            placeholder="${q.config?.placeholder || 'Type your answer...'}"
+                            class="w-full text-lg px-4 py-3 border-2 border-gray-300 rounded-lg focus:border-blue-600 focus:ring-0"></textarea>`;
+                
+                case 'radio':
+                    return this.renderRadioConversational(q);
+                
+                case 'checkbox':
+                    return this.renderCheckboxConversational(q);
+                
+                default:
+                    return this.renderQuestion(q);
+            }
+        },
+        
+        renderRadioConversational(q) {
+            const options = q.options || [];
+            return `<div class="space-y-3">
+                ${options.map((opt, i) => `
+                    <button type="button"
+                            @click="answers[${q.id}] = '${opt.value}'; setTimeout(() => nextQuestion(), 300)"
+                            :class="answers[${q.id}] === '${opt.value}' ? 'border-blue-600 bg-blue-50' : 'border-gray-200 hover:border-gray-300'"
+                            class="w-full flex items-center gap-4 p-4 text-left border-2 rounded-lg transition-colors">
+                        <span class="flex-shrink-0 w-8 h-8 flex items-center justify-center rounded bg-gray-100 text-sm font-medium">${String.fromCharCode(65 + i)}</span>
+                        <span>${opt.label}</span>
+                    </button>
+                `).join('')}
+            </div>`;
+        },
+        
+        renderCheckboxConversational(q) {
+            const options = q.options || [];
+            return `<div class="space-y-3">
+                ${options.map((opt, i) => `
+                    <button type="button"
+                            @click="toggleCheckbox(${q.id}, '${opt.value}')"
+                            :class="answers[${q.id}]?.includes('${opt.value}') ? 'border-blue-600 bg-blue-50' : 'border-gray-200 hover:border-gray-300'"
+                            class="w-full flex items-center gap-4 p-4 text-left border-2 rounded-lg transition-colors">
+                        <span class="flex-shrink-0 w-6 h-6 flex items-center justify-center rounded border-2"
+                              :class="answers[${q.id}]?.includes('${opt.value}') ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300'">
+                            <svg x-show="answers[${q.id}]?.includes('${opt.value}')" class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                                <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
+                            </svg>
+                        </span>
+                        <span>${opt.label}</span>
+                    </button>
+                `).join('')}
+            </div>`;
+        },
+        
+        toggleCheckbox(qId, value) {
+            if (!this.answers[qId]) this.answers[qId] = [];
+            const idx = this.answers[qId].indexOf(value);
+            if (idx > -1) {
+                this.answers[qId].splice(idx, 1);
+            } else {
+                this.answers[qId].push(value);
+            }
+        },
+        
+        // Signature methods
+        initSignaturePad(qId) {
+            this.$nextTick(() => {
+                const canvas = document.getElementById(`sig_${qId}`);
+                if (canvas && typeof SignaturePad !== 'undefined') {
+                    this.signaturePads[qId] = new SignaturePad(canvas, {
+                        backgroundColor: 'rgb(255, 255, 255)'
+                    });
+                    
+                    // Handle canvas resize
+                    const ratio = Math.max(window.devicePixelRatio || 1, 1);
+                    canvas.width = canvas.offsetWidth * ratio;
+                    canvas.height = canvas.offsetHeight * ratio;
+                    canvas.getContext('2d').scale(ratio, ratio);
+                }
+            });
+        },
+        
+        clearSignature(qId) {
+            if (this.signaturePads[qId]) {
+                this.signaturePads[qId].clear();
+            }
+        },
+        
+        // Geolocation
+        getLocation(qId) {
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(
+                    (position) => {
+                        this.answers[qId] = `${position.coords.latitude}, ${position.coords.longitude}`;
+                    },
+                    (error) => {
+                        alert('Unable to get location: ' + error.message);
+                    }
+                );
+            } else {
+                alert('Geolocation is not supported by this browser.');
+            }
+        },
+        
+        // File upload
+        handleFileUpload(event, qId) {
+            const file = event.target.files[0];
+            if (file) {
+                this.answers[qId] = { name: file.name, file: file };
+            }
+        },
+        
+        // Matrix answer
+        setMatrixAnswer(qId, rowIndex, value) {
+            if (!this.answers[qId]) this.answers[qId] = {};
+            this.answers[qId][rowIndex] = value;
+            this.evaluateLogic();
+        },
+        
+        // ========================================
+        // Logic Evaluation (Client-side)
+        // ========================================
+        
+        /**
+         * Evaluate all logic rules based on current answers.
+         * Updates hiddenQuestions, requiredQuestions, and jumpToSection.
+         */
+        evaluateLogic() {
+            this.hiddenQuestions = [];
+            this.requiredQuestions = [];
+            this.jumpToSection = null;
+            
+            if (!this.logicRules || this.logicRules.length === 0) return;
+            
+            // Sort by priority
+            const sortedRules = [...this.logicRules].sort((a, b) => a.priority - b.priority);
+            
+            for (const rule of sortedRules) {
+                if (!rule.is_active) continue;
+                
+                const conditionsMet = this.evaluateConditions(rule);
+                
+                if (conditionsMet) {
+                    this.applyAction(rule);
+                }
+            }
+            
+            // Update visible questions list for conversational mode
+            this.updateVisibleQuestions();
+        },
+        
+        /**
+         * Evaluate all conditions for a rule.
+         */
+        evaluateConditions(rule) {
+            if (!rule.conditions || rule.conditions.length === 0) return true;
+            
+            const results = rule.conditions.map(cond => this.evaluateCondition(cond));
+            
+            if (rule.combinator === 'and') {
+                return results.every(r => r);
+            } else {
+                return results.some(r => r);
+            }
+        },
+        
+        /**
+         * Evaluate a single condition.
+         */
+        evaluateCondition(condition) {
+            const actual = this.answers[condition.question_id];
+            const operator = condition.operator;
+            const expected = condition.value;
+            
+            // Normalize values
+            const actualStr = actual != null ? String(actual).toLowerCase() : '';
+            const expectedStr = expected != null ? String(expected).toLowerCase() : '';
+            
+            switch (operator) {
+                case 'equals':
+                    return actualStr === expectedStr;
+                case 'not_equals':
+                    return actualStr !== expectedStr;
+                case 'contains':
+                    return actualStr.includes(expectedStr);
+                case 'not_contains':
+                    return !actualStr.includes(expectedStr);
+                case 'starts_with':
+                    return actualStr.startsWith(expectedStr);
+                case 'ends_with':
+                    return actualStr.endsWith(expectedStr);
+                case 'is_empty':
+                    return actual == null || actual === '' || (Array.isArray(actual) && actual.length === 0);
+                case 'is_not_empty':
+                    return actual != null && actual !== '' && !(Array.isArray(actual) && actual.length === 0);
+                case 'greater_than':
+                    return parseFloat(actual) > parseFloat(expected);
+                case 'less_than':
+                    return parseFloat(actual) < parseFloat(expected);
+                case 'greater_or_equal':
+                    return parseFloat(actual) >= parseFloat(expected);
+                case 'less_or_equal':
+                    return parseFloat(actual) <= parseFloat(expected);
+                case 'in_list':
+                    const list = Array.isArray(expected) ? expected : [expected];
+                    return list.some(v => String(v).toLowerCase() === actualStr);
+                case 'not_in_list':
+                    const notList = Array.isArray(expected) ? expected : [expected];
+                    return !notList.some(v => String(v).toLowerCase() === actualStr);
+                default:
+                    return false;
+            }
+        },
+        
+        /**
+         * Apply the action from a rule.
+         */
+        applyAction(rule) {
+            switch (rule.action) {
+                case 'hide':
+                    if (rule.target_question && !this.hiddenQuestions.includes(rule.target_question)) {
+                        this.hiddenQuestions.push(rule.target_question);
+                    }
+                    break;
+                case 'show':
+                    // Remove from hidden if present
+                    const idx = this.hiddenQuestions.indexOf(rule.target_question);
+                    if (idx > -1) this.hiddenQuestions.splice(idx, 1);
+                    break;
+                case 'require':
+                    if (rule.target_question && !this.requiredQuestions.includes(rule.target_question)) {
+                        this.requiredQuestions.push(rule.target_question);
+                    }
+                    break;
+                case 'unrequire':
+                    const reqIdx = this.requiredQuestions.indexOf(rule.target_question);
+                    if (reqIdx > -1) this.requiredQuestions.splice(reqIdx, 1);
+                    break;
+                case 'jump_to':
+                    if (rule.target_section) {
+                        this.jumpToSection = rule.target_section;
+                    }
+                    break;
+                case 'set_value':
+                    if (rule.target_question && rule.action_value?.value !== undefined) {
+                        this.answers[rule.target_question] = rule.action_value.value;
+                    }
+                    break;
+            }
+        },
+        
+        /**
+         * Update the visible questions list for conversational mode.
+         */
+        updateVisibleQuestions() {
+            this.allQuestions = [];
+            this.form.sections.forEach(section => {
+                section.questions.forEach(q => {
+                    if (q.is_visible !== false && !this.hiddenQuestions.includes(q.id)) {
+                        this.allQuestions.push(q);
+                    }
+                });
+            });
+        },
+        
+        /**
+         * Check if a question is hidden by logic.
+         */
+        isQuestionHidden(questionId) {
+            return this.hiddenQuestions.includes(questionId);
+        },
+        
+        /**
+         * Check if a question is required (base required OR logic required).
+         */
+        isQuestionRequired(question) {
+            if (this.requiredQuestions.includes(question.id)) return true;
+            return question.required === true;
+        },
+        
+        /**
+         * Handle jump to section.
+         */
+        handleJumpToSection() {
+            if (this.jumpToSection) {
+                const sectionIdx = this.form.sections.findIndex(s => s.id === this.jumpToSection);
+                if (sectionIdx > -1) {
+                    this.currentSectionIndex = sectionIdx;
+                    this.sectionQuestionIndex = 0;
+                    this.jumpToSection = null;
+                }
+            }
         }
-    </script>
+    };
+}
+</script>
 </body>
 </html>

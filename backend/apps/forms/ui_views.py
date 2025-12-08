@@ -1,7 +1,8 @@
 # =============================================================================
 # Form Builder - UI Views
-# Created: 2025-12-07
+# Updated: 2025-12-08
 # Description: Django views for rendering form builder UI templates
+# Changes: Added proper dashboard view with overview statistics
 # =============================================================================
 """
 UI views for the form builder interface.
@@ -20,12 +21,12 @@ from .models import Form
 @login_required
 def dashboard(request):
     """
-    Dashboard view - redirects to forms list.
+    Dashboard view with overview statistics.
     
     @param request: The HTTP request object.
-    @return: Redirect to forms list.
+    @return: Rendered dashboard template.
     """
-    return redirect('form-list')
+    return render(request, 'dashboard.html')
 
 
 @login_required
@@ -108,5 +109,81 @@ def public_form(request, slug):
     
     return render(request, 'forms/public.html', {
         'form_id': form.id,
+        'form': form
+    })
+
+
+@login_required
+def response_list(request, form_id):
+    """
+    Display list of responses for a form.
+    
+    @param request: The HTTP request object.
+    @param form_id: The ID of the form.
+    @return: Rendered responses list template.
+    """
+    form = get_object_or_404(Form, id=form_id)
+    
+    # Check ownership
+    if form.owner != request.user and request.user.role != 'admin':
+        return redirect('forms-list')
+    
+    return render(request, 'responses/list.html', {
+        'form_id': form_id,
+        'form': form
+    })
+
+
+@login_required
+def response_detail(request, form_id, response_id):
+    """
+    Display a single response with all answers.
+    
+    @param request: The HTTP request object.
+    @param form_id: The ID of the form.
+    @param response_id: The ID of the response.
+    @return: Rendered response detail template.
+    """
+    form = get_object_or_404(Form, id=form_id)
+    
+    # Check ownership
+    if form.owner != request.user and request.user.role != 'admin':
+        return redirect('forms-list')
+    
+    return render(request, 'responses/detail.html', {
+        'form_id': form_id,
+        'response_id': response_id,
+        'form': form
+    })
+
+
+@login_required
+def analytics_overview(request):
+    """
+    Display analytics overview for all forms.
+    
+    @param request: The HTTP request object.
+    @return: Rendered analytics overview template.
+    """
+    return render(request, 'analytics/overview.html')
+
+
+@login_required
+def analytics_dashboard(request, form_id):
+    """
+    Display analytics dashboard for a specific form.
+    
+    @param request: The HTTP request object.
+    @param form_id: The ID of the form.
+    @return: Rendered analytics dashboard template.
+    """
+    form = get_object_or_404(Form, id=form_id)
+    
+    # Check ownership
+    if form.owner != request.user and request.user.role != 'admin':
+        return redirect('forms-list')
+    
+    return render(request, 'responses/analytics.html', {
+        'form_id': form_id,
         'form': form
     })

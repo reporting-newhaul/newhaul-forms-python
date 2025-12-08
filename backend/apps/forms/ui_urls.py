@@ -1,7 +1,8 @@
 # =============================================================================
 # Form Builder - UI URL Configuration
-# Created: 2025-12-07
+# Updated: 2025-12-08
 # Description: URL routes for form builder UI pages
+# Changes: Added global analytics overview route
 # =============================================================================
 """
 URL configuration for form builder UI pages.
@@ -17,6 +18,9 @@ urlpatterns = [
     # Dashboard
     path('', ui_views.dashboard, name='dashboard'),
     
+    # Analytics overview (all forms)
+    path('analytics/', ui_views.analytics_overview, name='analytics-overview'),
+    
     # Forms list
     path('forms/', ui_views.form_list, name='forms-list'),
     
@@ -28,6 +32,13 @@ urlpatterns = [
     
     # Preview form
     path('forms/<int:form_id>/preview/', ui_views.form_preview, name='forms-preview'),
+    
+    # Responses management
+    path('forms/<int:form_id>/responses/', ui_views.response_list, name='responses-list'),
+    path('forms/<int:form_id>/responses/<int:response_id>/', ui_views.response_detail, name='response-detail'),
+    
+    # Analytics for specific form
+    path('forms/<int:form_id>/analytics/', ui_views.analytics_dashboard, name='analytics-dashboard'),
     
     # Public form (for respondents)
     path('f/<slug:slug>/', ui_views.public_form, name='public-form'),

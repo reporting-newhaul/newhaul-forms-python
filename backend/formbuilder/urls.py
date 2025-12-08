@@ -55,6 +55,7 @@ urlpatterns = [
     path('api/', include('apps.logic.urls')),
     path('api/', include('apps.webhooks.urls')),
     path('api/', include('apps.analytics.urls')),
+    path('api/', include('apps.approvals.urls')),
 ]
 
 # Serve media files in development

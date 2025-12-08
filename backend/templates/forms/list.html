@@ -108,6 +108,13 @@
                                 <a :href="`/forms/${form.id}/preview/`" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
                                     Preview
                                 </a>
+                                <a :href="`/forms/${form.id}/responses/`" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
+                                    Responses
+                                </a>
+                                <a :href="`/forms/${form.id}/analytics/`" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
+                                    Analytics
+                                </a>
+                                <hr class="my-1">
                                 <button @click="duplicateForm(form.id); open = false" class="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
                                     Duplicate
                                 </button>
@@ -151,15 +158,24 @@
                 </div>
                 
                 <!-- Card footer -->
-                <div class="px-5 py-3 bg-gray-50 rounded-b-xl flex items-center justify-between">
-                    <a :href="`/forms/${form.id}/edit/`" 
-                       class="text-sm font-medium text-primary-600 hover:text-primary-700">
-                        Edit Form
-                    </a>
+                <div class="px-5 py-3 bg-gray-50 rounded-b-xl flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-3">
+                        <a :href="`/forms/${form.id}/edit/`" 
+                           class="text-sm font-medium text-primary-600 hover:text-primary-700">
+                            Edit
+                        </a>
+                        <a :href="`/forms/${form.id}/responses/`" 
+                           class="text-sm font-medium text-gray-600 hover:text-gray-700">
+                            Responses
+                        </a>
+                        <a :href="`/forms/${form.id}/analytics/`" 
+                           class="text-sm font-medium text-gray-600 hover:text-gray-700">
+                            Analytics
+                        </a>
+                    </div>
                     <template x-if="form.status === 'published'">
                         <a :href="`/f/${form.slug}/`" target="_blank"
                            class="text-sm font-medium text-gray-600 hover:text-gray-700 flex items-center gap-1">
-                            View Live
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/>
                             </svg>

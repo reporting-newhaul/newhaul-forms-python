@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>New Form Response</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f3f4f6; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;">
+    <table role="presentation" style="width: 100%; border-collapse: collapse;">
+        <tr>
+            <td style="padding: 40px 20px;">
+                <table role="presentation" style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);">
+                    <!-- Header -->
+                    <tr>
+                        <td style="padding: 32px 40px; background-color: #3b82f6;">
+                            <h1 style="margin: 0; color: #ffffff; font-size: 24px; font-weight: 600;">
+                                New Response Received
+                            </h1>
+                        </td>
+                    </tr>
+                    
+                    <!-- Content -->
+                    <tr>
+                        <td style="padding: 40px;">
+                            <p style="margin: 0 0 20px; color: #374151; font-size: 16px; line-height: 1.6;">
+                                You have a new response to your form:
+                            </p>
+                            
+                            <div style="background-color: #f9fafb; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
+                                <h2 style="margin: 0 0 8px; color: #111827; font-size: 18px; font-weight: 600;">
+                                    {{ form.title }}
+                                </h2>
+                                <p style="margin: 0; color: #6b7280; font-size: 14px;">
+                                    Submitted: {{ response.submitted_at|date:"F j, Y, g:i a" }}
+                                </p>
+                            </div>
+                            
+                            <table role="presentation" style="width: 100%; margin-bottom: 24px;">
+                                <tr>
+                                    <td style="width: 50%; padding: 12px; background-color: #f9fafb; border-radius: 8px 0 0 8px;">
+                                        <p style="margin: 0; color: #6b7280; font-size: 12px; text-transform: uppercase;">Response ID</p>
+                                        <p style="margin: 4px 0 0; color: #111827; font-size: 14px; font-weight: 500;">{{ response.id }}</p>
+                                    </td>
+                                    <td style="width: 50%; padding: 12px; background-color: #f9fafb; border-radius: 0 8px 8px 0;">
+                                        <p style="margin: 0; color: #6b7280; font-size: 12px; text-transform: uppercase;">Respondent</p>
+                                        <p style="margin: 4px 0 0; color: #111827; font-size: 14px; font-weight: 500;">
+                                            {% if response.respondent %}{{ response.respondent.email }}{% else %}Anonymous{% endif %}
+                                        </p>
+                                    </td>
+                                </tr>
+                            </table>
+                            
+                            <a href="{{ view_url }}" style="display: inline-block; padding: 12px 24px; background-color: #3b82f6; color: #ffffff; text-decoration: none; border-radius: 6px; font-size: 14px; font-weight: 500;">
+                                View Response
+                            </a>
+                        </td>
+                    </tr>
+                    
+                    <!-- Footer -->
+                    <tr>
+                        <td style="padding: 24px 40px; background-color: #f9fafb; border-top: 1px solid #e5e7eb;">
+                            <p style="margin: 0; color: #6b7280; font-size: 12px; text-align: center;">
+                                This is an automated notification from Form Builder.
+                                <br>
+                                You're receiving this because you own the form "{{ form.title }}".
+                            </p>
+                        </td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+</body>
+</html>

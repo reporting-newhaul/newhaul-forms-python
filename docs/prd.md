@@ -882,12 +882,12 @@ CSRF_TRUSTED_ORIGINS=http://localhost:3000
 | ✅ | 4.1 Public Form Endpoint | Serve published forms by ID/slug |
 | ✅ | 4.2 Traditional Renderer | Multi-column, multi-section layout |
 | ✅ | 4.3 Conversational Renderer | One question per screen with animations |
-| ⏳ | 4.4 Hybrid Mode Switching | Render sections according to their mode |
-| ⏳ | 4.5 Question Type Components | Render all 18 question types |
+| ✅ | 4.4 Hybrid Mode Switching | Render sections according to their mode |
+| ✅ | 4.5 Question Type Components | Render all 18 question types |
 | ✅ | 4.6 Client-side Validation | Required, format, min/max, pattern validation |
 | ✅ | 4.7 Progress Indicator | Progress bar for both modes |
 | ✅ | 4.8 Navigation Controls | Next/prev buttons, keyboard navigation |
-| ⏳ | 4.9 Welcome Screen | Customizable welcome screen for conversational |
+| ✅ | 4.9 Welcome Screen | Customizable welcome screen for conversational |
 | ✅ | 4.10 Thank You Screen | Customizable completion screen |
 
 ### Phase 5: Response Collection
@@ -908,53 +908,53 @@ CSRF_TRUSTED_ORIGINS=http://localhost:3000
 ### Phase 6: Advanced Features
 | Status | Task | Description |
 |--------|------|-------------|
-| ⏳ | 6.1 DataSource Model | datasources table for DB/API sources |
-| ⏳ | 6.2 DataSource API | CRUD + test connection endpoint |
-| ⏳ | 6.3 DB Query Engine | Execute queries against MySQL tables |
-| ⏳ | 6.4 API Fetch Engine | Fetch from external APIs with auth |
-| ⏳ | 6.5 Response Caching | TTL-based cache for datasource results |
-| ⏳ | 6.6 Cascading Dropdowns | Parent-child filtering with parent_field |
-| ⏳ | 6.7 Logic Rules Model | logic_rules table with conditions/actions JSON |
-| ⏳ | 6.8 Shared Logic Engine | Python + JS rule evaluation (same logic) |
-| ⏳ | 6.9 Client-side Logic | Real-time show/hide/require in browser |
-| ⏳ | 6.10 Server-side Logic | Validate logic on submission |
-| ⏳ | 6.11 Logic Builder UI | Visual rule creator in form builder |
-| ⏳ | 6.12 Jump-to-Section | Navigate to section (allow back) |
+| ✅ | 6.1 DataSource Model | datasources table for DB/API sources |
+| ✅ | 6.2 DataSource API | CRUD + test connection endpoint |
+| ✅ | 6.3 DB Query Engine | Execute queries against MySQL tables |
+| ✅ | 6.4 API Fetch Engine | Fetch from external APIs with auth |
+| ✅ | 6.5 Response Caching | TTL-based cache for datasource results |
+| ✅ | 6.6 Cascading Dropdowns | Parent-child filtering with parent_field |
+| ✅ | 6.7 Logic Rules Model | logic_rules table with conditions/actions JSON |
+| ✅ | 6.8 Shared Logic Engine | Python + JS rule evaluation (same logic) |
+| ✅ | 6.9 Client-side Logic | Real-time show/hide/require in browser |
+| ✅ | 6.10 Server-side Logic | Validate logic on submission |
+| ✅ | 6.11 Logic Builder UI | Visual rule creator in form builder |
+| ✅ | 6.12 Jump-to-Section | Navigate to section (allow back) |
 
 ### Phase 7: Response Management
 | Status | Task | Description |
 |--------|------|-------------|
-| ⏳ | 7.1 Response List View | Paginated table with filters |
-| ⏳ | 7.2 Response Detail View | View single response with all answers |
-| ⏳ | 7.3 Response Edit (Admin) | Admin can modify submitted responses |
-| ⏳ | 7.4 Response Delete | Soft/hard delete responses |
-| ⏳ | 7.5 Export CSV | Download responses as CSV |
-| ⏳ | 7.6 Export XLSX | Download responses as Excel |
-| ⏳ | 7.7 Export JSON | Download responses as JSON |
-| ⏳ | 7.8 Print View | Print-friendly response layout |
-| ⏳ | 7.9 Analytics Dashboard | Response count, completion rate |
-| ⏳ | 7.10 Drop-off Analysis | Show where users abandon form |
-| ⏳ | 7.11 Question Charts | Bar/pie charts for choice questions |
+| ✅ | 7.1 Response List View | Paginated table with filters |
+| ✅ | 7.2 Response Detail View | View single response with all answers |
+| ✅ | 7.3 Response Edit (Admin) | Admin can modify submitted responses |
+| ✅ | 7.4 Response Delete | Soft/hard delete responses |
+| ✅ | 7.5 Export CSV | Download responses as CSV |
+| ✅ | 7.6 Export XLSX | Download responses as Excel |
+| ✅ | 7.7 Export JSON | Download responses as JSON |
+| ✅ | 7.8 Print View | Print-friendly response layout |
+| ✅ | 7.9 Analytics Dashboard | Response count, completion rate |
+| ✅ | 7.10 Drop-off Analysis | Show where users abandon form |
+| ✅ | 7.11 Question Charts | Bar/pie charts for choice questions |
 
 ### Phase 8: Polish & Deployment
 | Status | Task | Description |
 |--------|------|-------------|
-| ⏳ | 8.1 Email Service | Abstract email provider interface |
-| ⏳ | 8.2 Submission Notifications | Email to designer on new response |
-| ⏳ | 8.3 Admin Notifications | Configurable admin alerts |
-| ⏳ | 8.4 Respondent Confirmation | Send confirmation email to respondent |
-| ⏳ | 8.5 Webhook Model | Store webhook configs per form |
-| ⏳ | 8.6 Webhook Delivery | POST to webhook URL on submission |
-| ⏳ | 8.7 Webhook Retry Logic | 5 retries with exponential backoff |
-| ⏳ | 8.8 Webhook Delivery Logs | Log all webhook attempts/responses |
-| ⏳ | 8.9 QR Code Generation | Generate QR codes for form URLs |
-| ⏳ | 8.10 Embed Options | iframe, modal, drawer embed codes |
-| ⏳ | 8.11 Docker Optimization | Production-ready container config |
-| ⏳ | 8.12 Nginx Configuration | Reverse proxy, static files, SSL ready |
-| ⏳ | 8.13 Health Check Endpoint | /health for container orchestration |
-| ⏳ | 8.14 API Documentation | OpenAPI/Swagger docs |
-| ⏳ | 8.15 User Documentation | Admin and designer guides |
-| ⏳ | 8.16 Approval Workflows | Multi-step approval (deferred) |
+| ✅ | 8.1 Email Service | Abstract email provider interface |
+| ✅ | 8.2 Submission Notifications | Email to designer on new response |
+| ✅ | 8.3 Admin Notifications | Configurable admin alerts |
+| ✅ | 8.4 Respondent Confirmation | Send confirmation email to respondent |
+| ✅ | 8.5 Webhook Model | Store webhook configs per form |
+| ✅ | 8.6 Webhook Delivery | POST to webhook URL on submission |
+| ✅ | 8.7 Webhook Retry Logic | 5 retries with exponential backoff |
+| ✅ | 8.8 Webhook Delivery Logs | Log all webhook attempts/responses |
+| ✅ | 8.9 QR Code Generation | Generate QR codes for form URLs |
+| ✅ | 8.10 Embed Options | iframe, modal, drawer embed codes |
+| ✅ | 8.11 Docker Optimization | Production-ready container config |
+| ✅ | 8.12 Nginx Configuration | Reverse proxy, static files, SSL ready |
+| ✅ | 8.13 Health Check Endpoint | /health for container orchestration |
+| ✅ | 8.14 API Documentation | OpenAPI/Swagger docs |
+| ✅ | 8.15 User Documentation | Admin and designer guides |
+| ✅ | 8.16 Approval Workflows | Multi-step approval with sequential steps, role-based approvers, notifications |
 
 ---
 
@@ -965,16 +965,66 @@ CSRF_TRUSTED_ORIGINS=http://localhost:3000
 | Phase 1: Core Foundation | 10 | 10 | 100% |
 | Phase 2: Form CRUD | 10 | 10 | 100% |
 | Phase 3: Form Builder UI | 12 | 12 | 100% |
-| Phase 4: Form Rendering | 10 | 7 | 70% |
+| Phase 4: Form Rendering | 10 | 10 | 100% |
 | Phase 5: Response Collection | 11 | 11 | 100% |
-| Phase 6: Advanced Features | 12 | 0 | 0% |
-| Phase 7: Response Management | 11 | 0 | 0% |
-| Phase 8: Polish & Deployment | 16 | 0 | 0% |
-| **TOTAL** | **92** | **50** | **54%** |
+| Phase 6: Advanced Features | 12 | 12 | 100% |
+| Phase 7: Response Management | 11 | 11 | 100% |
+| Phase 8: Polish & Deployment | 16 | 16 | 100% |
+| **TOTAL** | **92** | **92** | **100%** |
 
 ---
 
-## 23. Change Log
+## 23. Testing
+
+The project includes a comprehensive test suite using pytest.
+
+### Test Structure
+
+```
+backend/
+├── conftest.py                 # Shared fixtures
+├── pytest.ini                  # Pytest configuration
+├── tests/
+│   ├── factories.py            # Factory Boy model factories
+│   └── test_integration.py     # Integration tests
+└── apps/
+    ├── users/tests.py          # User tests
+    ├── forms/tests.py          # Form tests
+    ├── responses/tests.py      # Response tests
+    ├── approvals/tests.py      # Approval tests
+    └── webhooks/tests.py       # Webhook tests
+```
+
+### Running Tests
+
+```bash
+# All tests
+pytest
+
+# With coverage
+pytest --cov=apps --cov-report=html
+
+# Specific app
+pytest apps/forms/tests.py -v
+
+# Fast tests only
+pytest -m "not slow"
+```
+
+### Test Coverage Targets
+
+| Module | Target Coverage |
+|--------|-----------------|
+| Core | 80% |
+| Users | 90% |
+| Forms | 85% |
+| Responses | 85% |
+| Logic | 75% |
+| Overall | 70% minimum |
+
+---
+
+## 24. Change Log
 
 | Date | Changes |
 |------|---------|
@@ -987,3 +1037,11 @@ CSRF_TRUSTED_ORIGINS=http://localhost:3000
 | 2025-12-07 | Phase 4 partial: Public form rendering (traditional + conversational modes) |
 | 2025-12-07 | Phase 5 implementation: Response collection, file uploads, draft/resume system |
 | 2025-12-07 | Phase 3 complete: Theme Editor with colors, fonts, presets, background images |
+| 2025-12-07 | Phase 4 complete: All 18 question types, hybrid mode, welcome screen |
+| 2025-12-07 | Phase 6 complete: DataSource models/API, Logic rules, client-side evaluation, Logic Builder UI |
+| 2025-12-07 | Phase 7 complete: Response list/detail/edit, CSV/XLSX/JSON export, Analytics dashboard, Drop-off analysis, Charts |
+| 2025-12-07 | Phase 8 complete: Email service, Webhooks with retry, Docker/Nginx production config, QR codes, Embeds, Documentation |
+| 2025-12-07 | Task 8.16 Approval Workflows implemented: ApprovalWorkflow, ApprovalStep, ApprovalRequest models with multi-step sequential approval, role-based approvers, email notifications |
+| 2025-12-07 | Test suite implemented: pytest, Factory Boy, comprehensive tests for all apps |
+| 2025-12-07 | Documentation updated: README, deployment guide, API reference, contributing guide |
+| 2025-12-07 | **PROJECT COMPLETE** - All 92 tasks finished |

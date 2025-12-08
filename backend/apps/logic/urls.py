@@ -1,12 +1,19 @@
 # =============================================================================
 # Form Builder - Logic URLs
-# Created: 2025-12-07
-# Description: URL patterns for logic rules (to be implemented in Phase 6)
+# Updated: 2025-12-07
+# Description: URL configuration for logic rule API
 # =============================================================================
-"""URL patterns for logic rules - placeholder for Phase 6."""
+"""
+Logic URL patterns.
+
+Note: Logic rules are nested under forms via /api/forms/{id}/rules/
+This file provides any standalone endpoints if needed.
+"""
 
 from django.urls import path
+from .views import PublicLogicEvaluateView
 
 urlpatterns = [
-    # Phase 6: Logic rule endpoints
+    # Public endpoint for evaluating logic rules (used by form renderer)
+    path('forms/<int:form_id>/logic/evaluate/', PublicLogicEvaluateView.as_view(), name='public-logic-evaluate'),
 ]

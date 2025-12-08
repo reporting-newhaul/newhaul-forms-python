@@ -1,0 +1,280 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% comment %}
+=============================================================================
+Form Builder - Response Detail Template
+Updated: 2025-12-07
+Description: View and edit a single form response with all answers
+=============================================================================
+{% endcomment %}
+
+{% block title %}Response - {{ form.title }}{% endblock %}
+
+{% block content %}
+<div x-data="responseDetail({{ form_id }}, {{ response_id }})" x-init="loadResponse()" class="min-h-screen bg-gray-50">
+    <!-- Header -->
+    <header class="bg-white border-b border-gray-200 print:hidden">
+        <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="py-4 flex items-center justify-between">
+                <div class="flex items-center gap-4">
+                    <a href="{% url 'responses-list' form_id %}" class="text-gray-500 hover:text-gray-700">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/>
+                        </svg>
+                    </a>
+                    <div>
+                        <h1 class="text-xl font-semibold text-gray-900">Response Details</h1>
+                        <p class="text-sm text-gray-500">{{ form.title }}</p>
+                    </div>
+                </div>
+                
+                <div class="flex items-center gap-3">
+                    <button @click="printResponse()" 
+                            class="flex items-center gap-2 px-3 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
+                        </svg>
+                        Print
+                    </button>
+                    <button @click="editing = !editing" x-show="!editing"
+                            class="flex items-center gap-2 px-3 py-2 text-sm font-medium text-white bg-primary-600 rounded-lg hover:bg-primary-700">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
+                        </svg>
+                        Edit
+                    </button>
+                    <button @click="saveResponse()" x-show="editing"
+                            class="flex items-center gap-2 px-3 py-2 text-sm font-medium text-white bg-green-600 rounded-lg hover:bg-green-700">
+                        Save Changes
+                    </button>
+                    <button @click="editing = false" x-show="editing"
+                            class="px-3 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50">
+                        Cancel
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+    
+    <!-- Print Header -->
+    <div class="hidden print:block py-8 px-8">
+        <h1 class="text-2xl font-bold">{{ form.title }}</h1>
+        <p class="text-gray-600">Response submitted on <span x-text="formatDate(response?.submitted_at)"></span></p>
+    </div>
+    
+    <!-- Loading -->
+    <div x-show="loading" class="max-w-4xl mx-auto px-4 py-12 text-center">
+        <svg class="w-8 h-8 mx-auto text-primary-600 animate-spin" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+        </svg>
+    </div>
+    
+    <!-- Content -->
+    <div x-show="!loading" class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <!-- Response Metadata -->
+        <div class="bg-white rounded-lg shadow mb-6 print:shadow-none print:border">
+            <div class="px-6 py-4 border-b border-gray-200">
+                <h2 class="text-lg font-semibold text-gray-900">Response Information</h2>
+            </div>
+            <div class="px-6 py-4 grid grid-cols-2 md:grid-cols-4 gap-6">
+                <div>
+                    <p class="text-xs text-gray-500 uppercase">Status</p>
+                    <p class="mt-1">
+                        <span class="px-2 py-1 text-xs font-medium rounded-full"
+                              :class="{
+                                  'bg-green-100 text-green-800': response?.status === 'submitted',
+                                  'bg-yellow-100 text-yellow-800': response?.status === 'draft',
+                                  'bg-gray-100 text-gray-800': response?.status === 'partial'
+                              }"
+                              x-text="response?.status"></span>
+                    </p>
+                </div>
+                <div>
+                    <p class="text-xs text-gray-500 uppercase">Respondent</p>
+                    <p class="mt-1 text-sm font-medium" x-text="response?.respondent?.email || 'Anonymous'"></p>
+                </div>
+                <div>
+                    <p class="text-xs text-gray-500 uppercase">Submitted</p>
+                    <p class="mt-1 text-sm" x-text="formatDate(response?.submitted_at)"></p>
+                </div>
+                <div>
+                    <p class="text-xs text-gray-500 uppercase">Duration</p>
+                    <p class="mt-1 text-sm" x-text="formatDuration(response?.completion_time)"></p>
+                </div>
+                <div>
+                    <p class="text-xs text-gray-500 uppercase">IP Address</p>
+                    <p class="mt-1 text-sm" x-text="response?.ip_address || '-'"></p>
+                </div>
+                <div class="col-span-3">
+                    <p class="text-xs text-gray-500 uppercase">User Agent</p>
+                    <p class="mt-1 text-sm text-gray-600 truncate" x-text="response?.user_agent || '-'"></p>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Answers -->
+        <div class="bg-white rounded-lg shadow print:shadow-none print:border">
+            <div class="px-6 py-4 border-b border-gray-200">
+                <h2 class="text-lg font-semibold text-gray-900">Answers</h2>
+            </div>
+            <div class="divide-y divide-gray-200">
+                <template x-for="answer in response?.answers || []" :key="answer.id">
+                    <div class="px-6 py-4">
+                        <p class="text-sm font-medium text-gray-900" x-text="answer.question_label"></p>
+                        <p class="text-xs text-gray-500 mb-2" x-text="answer.question_type"></p>
+                        
+                        <!-- View Mode -->
+                        <template x-if="!editing">
+                            <div class="mt-2 text-gray-700">
+                                <template x-if="answer.display_value">
+                                    <p x-text="answer.display_value"></p>
+                                </template>
+                                <template x-if="!answer.display_value">
+                                    <p class="text-gray-400 italic">No answer provided</p>
+                                </template>
+                            </div>
+                        </template>
+                        
+                        <!-- Edit Mode -->
+                        <template x-if="editing">
+                            <div class="mt-2">
+                                <template x-if="['text_short', 'email', 'phone', 'number'].includes(answer.question_type)">
+                                    <input type="text" x-model="answer.value"
+                                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500">
+                                </template>
+                                <template x-if="answer.question_type === 'text_long'">
+                                    <textarea x-model="answer.value" rows="4"
+                                              class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500"></textarea>
+                                </template>
+                                <template x-if="!['text_short', 'text_long', 'email', 'phone', 'number'].includes(answer.question_type)">
+                                    <input type="text" x-model="answer.value"
+                                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500">
+                                </template>
+                            </div>
+                        </template>
+                    </div>
+                </template>
+                
+                <!-- Empty State -->
+                <div x-show="!response?.answers?.length" class="px-6 py-12 text-center">
+                    <p class="text-gray-500">No answers found for this response</p>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Files -->
+        <template x-if="response?.files?.length">
+            <div class="bg-white rounded-lg shadow mt-6 print:shadow-none print:border">
+                <div class="px-6 py-4 border-b border-gray-200">
+                    <h2 class="text-lg font-semibold text-gray-900">Uploaded Files</h2>
+                </div>
+                <div class="p-6 grid grid-cols-2 md:grid-cols-4 gap-4">
+                    <template x-for="file in response.files" :key="file.id">
+                        <a :href="file.file_url" target="_blank"
+                           class="flex items-center gap-3 p-3 border border-gray-200 rounded-lg hover:border-primary-500">
+                            <template x-if="file.is_image">
+                                <img :src="file.file_url" class="w-10 h-10 object-cover rounded">
+                            </template>
+                            <template x-if="!file.is_image">
+                                <div class="w-10 h-10 bg-gray-100 rounded flex items-center justify-center">
+                                    <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/>
+                                    </svg>
+                                </div>
+                            </template>
+                            <div class="flex-1 min-w-0">
+                                <p class="text-sm font-medium text-gray-900 truncate" x-text="file.original_filename"></p>
+                                <p class="text-xs text-gray-500" x-text="formatFileSize(file.file_size)"></p>
+                            </div>
+                        </a>
+                    </template>
+                </div>
+            </div>
+        </template>
+    </div>
+</div>
+
+<script>
+function responseDetail(formId, responseId) {
+    return {
+        formId: formId,
+        responseId: responseId,
+        response: null,
+        loading: true,
+        editing: false,
+        
+        async loadResponse() {
+            this.loading = true;
+            try {
+                const response = await api(`responses/${this.responseId}/`);
+                if (response.success) {
+                    this.response = response.data;
+                }
+            } catch (error) {
+                console.error('Failed to load response:', error);
+                showToast('Failed to load response', 'error');
+            } finally {
+                this.loading = false;
+            }
+        },
+        
+        async saveResponse() {
+            try {
+                const answers = this.response.answers.map(a => ({
+                    question_id: a.question_id || a.id,
+                    value: a.value,
+                    values: a.values || []
+                }));
+                
+                await api(`responses/${this.responseId}/`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ answers })
+                });
+                
+                this.editing = false;
+                showToast('Response saved', 'success');
+            } catch (error) {
+                showToast(error.message || 'Failed to save', 'error');
+            }
+        },
+        
+        formatDate(dateStr) {
+            if (!dateStr) return '-';
+            return new Date(dateStr).toLocaleDateString('en-US', {
+                year: 'numeric', month: 'long', day: 'numeric',
+                hour: '2-digit', minute: '2-digit'
+            });
+        },
+        
+        formatDuration(seconds) {
+            if (!seconds) return '-';
+            if (seconds < 60) return `${Math.round(seconds)} seconds`;
+            if (seconds < 3600) return `${Math.round(seconds / 60)} minutes`;
+            return `${Math.round(seconds / 3600)} hours ${Math.round((seconds % 3600) / 60)} minutes`;
+        },
+        
+        formatFileSize(bytes) {
+            if (bytes < 1024) return `${bytes} B`;
+            if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+            return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+        },
+        
+        printResponse() {
+            window.print();
+        }
+    };
+}
+</script>
+
+<style>
+@media print {
+    body { background: white !important; }
+    .print\:hidden { display: none !important; }
+    .print\:block { display: block !important; }
+    .print\:shadow-none { box-shadow: none !important; }
+    .print\:border { border: 1px solid #e5e7eb !important; }
+}
+</style>
+{% endblock %}

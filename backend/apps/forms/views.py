@@ -272,6 +272,135 @@ class FormViewSet(SuccessResponseMixin, OrderingMixin, viewsets.ModelViewSet):
         serializer = FormDetailSerializer(form)
         return self.success_response(data=serializer.data)
     
+    @action(detail=True, methods=['get'])
+    def qrcode(self, request, pk=None):
+        """
+        Generate QR code for form URL.
+        
+        Query params:
+            size: QR code size in pixels (default 200)
+            format: Output format (png, svg)
+        """
+        from django.conf import settings
+        import io
+        import base64
+        
+        form = self.get_object()
+        size = int(request.query_params.get('size', 200))
+        output_format = request.query_params.get('format', 'png')
+        
+        # Generate form URL
+        form_url = f"{getattr(settings, 'SITE_URL', request.build_absolute_uri('/'))}/f/{form.slug}"
+        
+        try:
+            import qrcode
+            from qrcode.image.svg import SvgImage
+            
+            qr = qrcode.QRCode(
+                version=1,
+                error_correction=qrcode.constants.ERROR_CORRECT_L,
+                box_size=10,
+                border=2,
+            )
+            qr.add_data(form_url)
+            qr.make(fit=True)
+            
+            if output_format == 'svg':
+                img = qr.make_image(image_factory=SvgImage)
+                buffer = io.BytesIO()
+                img.save(buffer)
+                buffer.seek(0)
+                
+                from django.http import HttpResponse
+                return HttpResponse(buffer.getvalue(), content_type='image/svg+xml')
+            else:
+                img = qr.make_image(fill_color='black', back_color='white')
+                img = img.resize((size, size))
+                buffer = io.BytesIO()
+                img.save(buffer, format='PNG')
+                buffer.seek(0)
+                
+                # Return as base64 or image
+                if request.query_params.get('base64', 'false').lower() == 'true':
+                    b64 = base64.b64encode(buffer.getvalue()).decode()
+                    return self.success_response(data={
+                        'url': form_url,
+                        'qrcode': f'data:image/png;base64,{b64}',
+                        'size': size
+                    })
+                else:
+                    from django.http import HttpResponse
+                    return HttpResponse(buffer.getvalue(), content_type='image/png')
+        
+        except ImportError:
+            return self.error_response(
+                message='QR code generation requires qrcode library. Install with: pip install qrcode[pil]',
+                status_code=status.HTTP_501_NOT_IMPLEMENTED
+            )
+    
+    @action(detail=True, methods=['get'])
+    def embed(self, request, pk=None):
+        """
+        Get embed options for the form.
+        
+        Returns iframe, modal, and drawer embed codes.
+        """
+        from django.conf import settings
+        
+        form = self.get_object()
+        site_url = getattr(settings, 'SITE_URL', request.build_absolute_uri('/').rstrip('/'))
+        form_url = f"{site_url}/f/{form.slug}"
+        
+        # iframe embed
+        iframe_code = f'<iframe src="{form_url}" width="100%" height="600" frameborder="0" style="border: none;"></iframe>'
+        
+        # Modal embed (with button trigger)
+        modal_code = f'''<button onclick="openFormModal()" class="form-builder-btn">Open Form</button>
+<div id="form-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:9999;">
+  <div style="position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:90%; max-width:600px; height:80%; background:white; border-radius:8px; overflow:hidden;">
+    <button onclick="closeFormModal()" style="position:absolute; top:10px; right:10px; background:none; border:none; font-size:24px; cursor:pointer;">&times;</button>
+    <iframe src="{form_url}" width="100%" height="100%" frameborder="0"></iframe>
+  </div>
+</div>
+<script>
+function openFormModal() {{ document.getElementById('form-modal').style.display = 'block'; }}
+function closeFormModal() {{ document.getElementById('form-modal').style.display = 'none'; }}
+</script>'''
+        
+        # Drawer/Slide-in embed
+        drawer_code = f'''<button onclick="openFormDrawer()" class="form-builder-btn">Open Form</button>
+<div id="form-drawer" style="display:none; position:fixed; top:0; right:0; width:400px; max-width:100%; height:100%; background:white; box-shadow:-4px 0 10px rgba(0,0,0,0.1); z-index:9999; transition:transform 0.3s;">
+  <button onclick="closeFormDrawer()" style="position:absolute; top:10px; right:10px; background:none; border:none; font-size:24px; cursor:pointer;">&times;</button>
+  <iframe src="{form_url}" width="100%" height="100%" frameborder="0"></iframe>
+</div>
+<script>
+function openFormDrawer() {{ document.getElementById('form-drawer').style.display = 'block'; }}
+function closeFormDrawer() {{ document.getElementById('form-drawer').style.display = 'none'; }}
+</script>'''
+        
+        # Popup embed
+        popup_code = f'''<button onclick="window.open('{form_url}', 'formPopup', 'width=600,height=700,scrollbars=yes')">Open Form</button>'''
+        
+        return self.success_response(data={
+            'form_url': form_url,
+            'iframe': {
+                'code': iframe_code,
+                'description': 'Embed form directly in your page'
+            },
+            'modal': {
+                'code': modal_code,
+                'description': 'Open form in a centered modal dialog'
+            },
+            'drawer': {
+                'code': drawer_code,
+                'description': 'Slide-in form panel from the right'
+            },
+            'popup': {
+                'code': popup_code,
+                'description': 'Open form in a new popup window'
+            }
+        })
+
     @action(detail=True, methods=['get'], permission_classes=[], authentication_classes=[])
     def public(self, request, pk=None):
         """

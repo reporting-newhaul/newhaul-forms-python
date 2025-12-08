@@ -18,16 +18,16 @@ urlpatterns = [
     path('', ui_views.dashboard, name='dashboard'),
     
     # Forms list
-    path('forms/', ui_views.form_list, name='form-list'),
+    path('forms/', ui_views.form_list, name='forms-list'),
     
     # Create new form
-    path('forms/new/', ui_views.form_create, name='form-create'),
+    path('forms/new/', ui_views.form_create, name='forms-create'),
     
     # Edit form
-    path('forms/<int:form_id>/edit/', ui_views.form_edit, name='form-edit'),
+    path('forms/<int:form_id>/edit/', ui_views.form_edit, name='forms-edit'),
     
     # Preview form
-    path('forms/<int:form_id>/preview/', ui_views.form_preview, name='form-preview'),
+    path('forms/<int:form_id>/preview/', ui_views.form_preview, name='forms-preview'),
     
     # Public form (for respondents)
     path('f/<slug:slug>/', ui_views.public_form, name='public-form'),

@@ -371,7 +371,9 @@ class FormSectionViewSet(SuccessResponseMixin, OrderingMixin, viewsets.ModelView
         max_order = form.sections.aggregate(
             max_order=Max('order_index')
         )['max_order']
-        serializer.validated_data['order_index'] = (max_order or -1) + 1
+        # Use explicit None check since 0 is falsy
+        next_order = (max_order + 1) if max_order is not None else 0
+        serializer.validated_data['order_index'] = next_order
         
         section = serializer.save(form=form)
         
@@ -386,9 +388,8 @@ class FormSectionViewSet(SuccessResponseMixin, OrderingMixin, viewsets.ModelView
         serializer = FormSectionSerializer(section)
         return self.success_response(data=serializer.data)
     
-    def update(self, request, pk=None, form_pk=None):
+    def update(self, request, pk=None, form_pk=None, partial=False):
         """Update a section."""
-        partial = request.method == 'PATCH'
         section = self.get_object()
         serializer = self.get_serializer(section, data=request.data, partial=partial)
         serializer.is_valid(raise_exception=True)
@@ -443,7 +444,9 @@ class QuestionViewSet(SuccessResponseMixin, OrderingMixin, viewsets.ModelViewSet
     def get_queryset(self):
         """Return questions for the specified section."""
         section_id = self.kwargs.get('section_pk')
-        if section_id:
+        # For single-object operations (update, delete, retrieve), don't filter by section
+        # This allows moving questions between sections
+        if section_id and self.action in ['list', 'create']:
             return Question.objects.filter(section_id=section_id)
         return Question.objects.all()
     
@@ -455,13 +458,13 @@ class QuestionViewSet(SuccessResponseMixin, OrderingMixin, viewsets.ModelViewSet
             return QuestionReorderSerializer
         return QuestionSerializer
     
-    def list(self, request, section_pk=None):
+    def list(self, request, form_pk=None, section_pk=None):
         """List questions for a section."""
         queryset = self.get_queryset().order_by('order_index')
         serializer = self.get_serializer(queryset, many=True)
         return self.success_response(data=serializer.data)
     
-    def create(self, request, section_pk=None):
+    def create(self, request, form_pk=None, section_pk=None):
         """Create a new question."""
         section = FormSection.objects.get(pk=section_pk)
         serializer = self.get_serializer(data=request.data)
@@ -472,7 +475,9 @@ class QuestionViewSet(SuccessResponseMixin, OrderingMixin, viewsets.ModelViewSet
         max_order = section.questions.aggregate(
             max_order=Max('order_index')
         )['max_order']
-        serializer.validated_data['order_index'] = (max_order or -1) + 1
+        # Use explicit None check since 0 is falsy
+        next_order = (max_order + 1) if max_order is not None else 0
+        serializer.validated_data['order_index'] = next_order
         
         question = serializer.save(section=section)
         
@@ -481,26 +486,34 @@ class QuestionViewSet(SuccessResponseMixin, OrderingMixin, viewsets.ModelViewSet
             message='Question created successfully.'
         )
     
-    def retrieve(self, request, pk=None, section_pk=None):
+    def retrieve(self, request, pk=None, form_pk=None, section_pk=None):
         """Get question details."""
         question = self.get_object()
         serializer = QuestionSerializer(question)
         return self.success_response(data=serializer.data)
     
-    def update(self, request, pk=None, section_pk=None):
+    def update(self, request, pk=None, form_pk=None, section_pk=None, partial=False):
         """Update a question."""
-        partial = request.method == 'PATCH'
         question = self.get_object()
         serializer = self.get_serializer(question, data=request.data, partial=partial)
         serializer.is_valid(raise_exception=True)
-        serializer.save()
+        
+        # If section_pk is provided and different from current, move to new section
+        if section_pk and str(question.section_id) != str(section_pk):
+            new_section = FormSection.objects.get(pk=section_pk)
+            serializer.save(section=new_section)
+        else:
+            serializer.save()
+        
+        # Refresh from DB to get updated data
+        question.refresh_from_db()
         
         return self.success_response(
             data=QuestionSerializer(question).data,
             message='Question updated successfully.'
         )
     
-    def destroy(self, request, pk=None, section_pk=None):
+    def destroy(self, request, pk=None, form_pk=None, section_pk=None):
         """Delete a question."""
         question = self.get_object()
         question.delete()

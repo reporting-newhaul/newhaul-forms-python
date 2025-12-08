@@ -126,7 +126,7 @@
                     <span x-show="sidebarOpen">Dashboard</span>
                 </a>
                 
-                <a href="{% url 'form-list' %}" 
+                <a href="{% url 'forms-list' %}" 
                    class="flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors
                           {% if 'form' in request.resolver_match.url_name %}bg-primary-50 text-primary-700{% else %}text-gray-700 hover:bg-gray-100{% endif %}">
                     <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -291,6 +291,11 @@
                 localStorage.removeItem('refresh_token');
                 window.location.href = '/login/';
                 return;
+            }
+            
+            // Handle 204 No Content (e.g., DELETE responses)
+            if (response.status === 204) {
+                return { success: true };
             }
             
             const data = await response.json();

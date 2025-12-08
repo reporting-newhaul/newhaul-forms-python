@@ -1,12 +1,16 @@
 # =============================================================================
 # Form Builder - Main URL Configuration
-# Created: 2025-12-07
+# Updated: 2025-12-07
 # Description: Root URL patterns for the application
+# Changes: Added UI routes for form builder interface
 # =============================================================================
 """
 URL configuration for Form Builder project.
 
 Routes:
+    /               - Form builder UI (dashboard)
+    /login/         - Login page
+    /forms/         - Forms list and builder UI
     /api/           - REST API endpoints
     /api/auth/      - Authentication endpoints
     /api/docs/      - API documentation (Swagger/OpenAPI)
@@ -18,7 +22,6 @@ from django.contrib import admin
 from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
-from django.views.generic import RedirectView
 from drf_spectacular.views import (
     SpectacularAPIView,
     SpectacularSwaggerView,
@@ -28,8 +31,9 @@ from drf_spectacular.views import (
 from apps.core.views import HealthCheckView
 
 urlpatterns = [
-    # Root redirect to API docs
-    path('', RedirectView.as_view(url='/api/docs/', permanent=False), name='home'),
+    # UI Routes (Form Builder Interface)
+    path('', include('apps.forms.ui_urls')),
+    path('', include('apps.authentication.ui_urls')),
     
     # Admin
     path('admin/', admin.site.urls),

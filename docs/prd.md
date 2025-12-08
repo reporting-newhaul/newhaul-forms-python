@@ -863,47 +863,47 @@ CSRF_TRUSTED_ORIGINS=http://localhost:3000
 ### Phase 3: Form Builder UI
 | Status | Task | Description |
 |--------|------|-------------|
-| ⏳ | 3.1 Base Layout Template | TailwindCSS layout with sidebar, header, main area |
-| ⏳ | 3.2 Form List View | Dashboard showing owned + shared forms |
-| ⏳ | 3.3 Form Builder Shell | Main builder interface with panels |
-| ⏳ | 3.4 Question Palette | Draggable question type components |
-| ⏳ | 3.5 Section Manager | Add/edit/delete/reorder sections |
-| ⏳ | 3.6 Question Editor | Edit question properties, validation, options |
-| ⏳ | 3.7 Drag-Drop (SortableJS) | Drag questions between sections, reorder |
-| ⏳ | 3.8 Undo/Redo UI | Toolbar buttons + keyboard shortcuts |
-| ⏳ | 3.9 Form Settings Panel | Title, description, mode, access, scheduling |
-| ⏳ | 3.10 Theme Editor | Colors, fonts, backgrounds, button styles |
-| ⏳ | 3.11 Live Preview Toggle | Switch between traditional/conversational preview |
-| ⏳ | 3.12 Auto-save Indicator | Show save status in UI |
+| ✅ | 3.1 Base Layout Template | TailwindCSS layout with sidebar, header, main area |
+| ✅ | 3.2 Form List View | Dashboard showing owned + shared forms |
+| ✅ | 3.3 Form Builder Shell | Main builder interface with panels |
+| ✅ | 3.4 Question Palette | Draggable question type components |
+| ✅ | 3.5 Section Manager | Add/edit/delete/reorder sections |
+| ✅ | 3.6 Question Editor | Edit question properties, validation, options |
+| ✅ | 3.7 Drag-Drop (SortableJS) | Drag questions between sections, reorder |
+| ✅ | 3.8 Undo/Redo UI | Toolbar buttons + keyboard shortcuts |
+| ✅ | 3.9 Form Settings Panel | Title, description, mode, access, scheduling |
+| ✅ | 3.10 Theme Editor | Colors, fonts, backgrounds, button styles |
+| ✅ | 3.11 Live Preview Toggle | Switch between traditional/conversational preview |
+| ✅ | 3.12 Auto-save Indicator | Show save status in UI |
 
 ### Phase 4: Form Rendering
 | Status | Task | Description |
 |--------|------|-------------|
-| ⏳ | 4.1 Public Form Endpoint | Serve published forms by ID/slug |
-| ⏳ | 4.2 Traditional Renderer | Multi-column, multi-section layout |
-| ⏳ | 4.3 Conversational Renderer | One question per screen with animations |
+| ✅ | 4.1 Public Form Endpoint | Serve published forms by ID/slug |
+| ✅ | 4.2 Traditional Renderer | Multi-column, multi-section layout |
+| ✅ | 4.3 Conversational Renderer | One question per screen with animations |
 | ⏳ | 4.4 Hybrid Mode Switching | Render sections according to their mode |
 | ⏳ | 4.5 Question Type Components | Render all 18 question types |
-| ⏳ | 4.6 Client-side Validation | Required, format, min/max, pattern validation |
-| ⏳ | 4.7 Progress Indicator | Progress bar for both modes |
-| ⏳ | 4.8 Navigation Controls | Next/prev buttons, keyboard navigation |
+| ✅ | 4.6 Client-side Validation | Required, format, min/max, pattern validation |
+| ✅ | 4.7 Progress Indicator | Progress bar for both modes |
+| ✅ | 4.8 Navigation Controls | Next/prev buttons, keyboard navigation |
 | ⏳ | 4.9 Welcome Screen | Customizable welcome screen for conversational |
-| ⏳ | 4.10 Thank You Screen | Customizable completion screen |
+| ✅ | 4.10 Thank You Screen | Customizable completion screen |
 
 ### Phase 5: Response Collection
 | Status | Task | Description |
 |--------|------|-------------|
-| ⏳ | 5.1 Response Model | form_responses table with metadata |
-| ⏳ | 5.2 Answer Model | form_response_answers with value storage |
-| ⏳ | 5.3 Submit API Endpoint | Validate and store complete submission |
-| ⏳ | 5.4 Auto-save Draft API | Periodic save of partial responses |
-| ⏳ | 5.5 Resume Token System | Generate/validate unique resume tokens |
-| ⏳ | 5.6 Resume Form Endpoint | Load partial response by token |
-| ⏳ | 5.7 File Upload Model | file_uploads table with metadata |
-| ⏳ | 5.8 File Upload API | Immediate async upload endpoint |
-| ⏳ | 5.9 File Type Validation | Configurable allowed extensions |
-| ⏳ | 5.10 Server-side Validation | Re-validate all answers on submit |
-| ⏳ | 5.11 Metadata Capture | IP, user agent, device info, timestamps |
+| ✅ | 5.1 Response Model | form_responses table with metadata |
+| ✅ | 5.2 Answer Model | form_response_answers with value storage |
+| ✅ | 5.3 Submit API Endpoint | Validate and store complete submission |
+| ✅ | 5.4 Auto-save Draft API | Periodic save of partial responses |
+| ✅ | 5.5 Resume Token System | Generate/validate unique resume tokens |
+| ✅ | 5.6 Resume Form Endpoint | Load partial response by token |
+| ✅ | 5.7 File Upload Model | file_uploads table with metadata |
+| ✅ | 5.8 File Upload API | Immediate async upload endpoint |
+| ✅ | 5.9 File Type Validation | Configurable allowed extensions |
+| ✅ | 5.10 Server-side Validation | Re-validate all answers on submit |
+| ✅ | 5.11 Metadata Capture | IP, user agent, device info, timestamps |
 
 ### Phase 6: Advanced Features
 | Status | Task | Description |
@@ -964,13 +964,13 @@ CSRF_TRUSTED_ORIGINS=http://localhost:3000
 |-------|-------------|-----------|----------|
 | Phase 1: Core Foundation | 10 | 10 | 100% |
 | Phase 2: Form CRUD | 10 | 10 | 100% |
-| Phase 3: Form Builder UI | 12 | 0 | 0% |
-| Phase 4: Form Rendering | 10 | 0 | 0% |
-| Phase 5: Response Collection | 11 | 0 | 0% |
+| Phase 3: Form Builder UI | 12 | 12 | 100% |
+| Phase 4: Form Rendering | 10 | 7 | 70% |
+| Phase 5: Response Collection | 11 | 11 | 100% |
 | Phase 6: Advanced Features | 12 | 0 | 0% |
 | Phase 7: Response Management | 11 | 0 | 0% |
 | Phase 8: Polish & Deployment | 16 | 0 | 0% |
-| **TOTAL** | **92** | **20** | **22%** |
+| **TOTAL** | **92** | **50** | **54%** |
 
 ---
 
@@ -983,3 +983,7 @@ CSRF_TRUSTED_ORIGINS=http://localhost:3000
 | 2025-12-07 | Documented implementation decisions from clarification session |
 | 2025-12-07 | Phase 1 implementation: Project structure, settings, User model, auth providers, API config, Docker |
 | 2025-12-07 | Phase 2 implementation: Form, Section, Question, Option, Share, Version models + APIs |
+| 2025-12-07 | Phase 3 implementation: Form Builder UI with TailwindCSS, Alpine.js, SortableJS drag-drop |
+| 2025-12-07 | Phase 4 partial: Public form rendering (traditional + conversational modes) |
+| 2025-12-07 | Phase 5 implementation: Response collection, file uploads, draft/resume system |
+| 2025-12-07 | Phase 3 complete: Theme Editor with colors, fonts, presets, background images |

@@ -110,6 +110,10 @@ DATABASES = {
 
 AUTH_USER_MODEL = 'users.User'
 
+# Login URL for @login_required decorator
+LOGIN_URL = '/login/'
+LOGIN_REDIRECT_URL = '/'
+
 # =============================================================================
 # Authentication Backends
 # =============================================================================

@@ -171,7 +171,7 @@
                         this.success = 'Account created successfully! Redirecting to login...';
                         
                         setTimeout(() => {
-                            window.location.href = '{% url "login" %}';
+                            window.location.href = '/login/';
                         }, 2000);
                     } catch (err) {
                         this.error = err.message;

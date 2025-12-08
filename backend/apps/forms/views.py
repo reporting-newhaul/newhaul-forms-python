@@ -103,10 +103,12 @@ class FormViewSet(SuccessResponseMixin, OrderingMixin, viewsets.ModelViewSet):
         
         if page is not None:
             serializer = self.get_serializer(page, many=True)
-            return self.get_paginated_response(serializer.data)
+            # Wrap pagination in success response format
+            paginated_data = self.paginator.get_paginated_response(serializer.data).data
+            return self.success_response(data=paginated_data)
         
         serializer = self.get_serializer(queryset, many=True)
-        return self.success_response(data=serializer.data)
+        return self.success_response(data={'results': serializer.data, 'count': len(serializer.data)})
     
     def retrieve(self, request, *args, **kwargs):
         """Get form details with sections and questions."""
@@ -270,6 +272,32 @@ class FormViewSet(SuccessResponseMixin, OrderingMixin, viewsets.ModelViewSet):
         serializer = FormDetailSerializer(form)
         return self.success_response(data=serializer.data)
     
+    @action(detail=True, methods=['get'], permission_classes=[], authentication_classes=[])
+    def public(self, request, pk=None):
+        """
+        Get public form data for respondents.
+        
+        This endpoint is unauthenticated and returns form structure
+        for public/published forms only.
+        """
+        try:
+            form = Form.objects.get(pk=pk, status=FormStatus.PUBLISHED)
+        except Form.DoesNotExist:
+            return Response(
+                {'success': False, 'error': {'code': 'not_found', 'message': 'Form not found or not published'}},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        
+        # Check if form is accepting responses
+        if not form.is_accepting_responses:
+            return Response(
+                {'success': False, 'error': {'code': 'form_closed', 'message': 'Form is not accepting responses'}},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        serializer = FormDetailSerializer(form)
+        return self.success_response(data=serializer.data)
+    
     def _create_version(self, form, user, description=''):
         """
         Create a version snapshot of the form.
@@ -338,12 +366,12 @@ class FormSectionViewSet(SuccessResponseMixin, OrderingMixin, viewsets.ModelView
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         
-        # Set order_index if not provided
-        if 'order_index' not in serializer.validated_data:
-            max_order = form.sections.aggregate(
-                max_order=models.Max('order_index')
-            )['max_order'] or -1
-            serializer.validated_data['order_index'] = max_order + 1
+        # Always calculate the next order_index to avoid duplicates
+        from django.db.models import Max
+        max_order = form.sections.aggregate(
+            max_order=Max('order_index')
+        )['max_order']
+        serializer.validated_data['order_index'] = (max_order or -1) + 1
         
         section = serializer.save(form=form)
         
@@ -439,13 +467,12 @@ class QuestionViewSet(SuccessResponseMixin, OrderingMixin, viewsets.ModelViewSet
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         
-        # Set order_index if not provided
-        if 'order_index' not in serializer.validated_data:
-            from django.db.models import Max
-            max_order = section.questions.aggregate(
-                max_order=Max('order_index')
-            )['max_order'] or -1
-            serializer.validated_data['order_index'] = max_order + 1
+        # Always calculate the next order_index to avoid duplicates
+        from django.db.models import Max
+        max_order = section.questions.aggregate(
+            max_order=Max('order_index')
+        )['max_order']
+        serializer.validated_data['order_index'] = (max_order or -1) + 1
         
         question = serializer.save(section=section)
         

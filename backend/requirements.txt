@@ -5,10 +5,10 @@
 # =============================================================================
 
 # Django Core
-Django>=5.0,<5.1
-djangorestframework>=3.14,<4.0
-django-cors-headers>=4.3,<5.0
-django-filter>=23.5,<24.0
+Django
+djangorestframework
+django-cors-headers
+django-filter
 
 # Database
 mysqlclient>=2.2,<3.0

@@ -250,8 +250,8 @@
             };
         }
         
-        // API helper
-        async function api(endpoint, options = {}) {
+        // API helper with automatic token refresh
+        async function api(endpoint, options = {}, isRetry = false) {
             const url = endpoint.startsWith('/') ? endpoint : `/api/${endpoint}`;
             const response = await fetch(url, {
                 ...options,
@@ -261,8 +261,34 @@
                 }
             });
             
-            if (response.status === 401) {
-                // Token expired, redirect to login
+            if (response.status === 401 && !isRetry) {
+                // Try to refresh the token
+                const refreshToken = localStorage.getItem('refresh_token');
+                if (refreshToken) {
+                    try {
+                        const refreshResponse = await fetch('/api/auth/refresh/', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ refresh_token: refreshToken })
+                        });
+                        
+                        if (refreshResponse.ok) {
+                            const refreshData = await refreshResponse.json();
+                            localStorage.setItem('access_token', refreshData.data.access_token);
+                            if (refreshData.data.refresh_token) {
+                                localStorage.setItem('refresh_token', refreshData.data.refresh_token);
+                            }
+                            // Retry the original request
+                            return api(endpoint, options, true);
+                        }
+                    } catch (e) {
+                        // Refresh failed, fall through to redirect
+                    }
+                }
+                
+                // Token refresh failed, clear tokens and redirect to login
+                localStorage.removeItem('access_token');
+                localStorage.removeItem('refresh_token');
                 window.location.href = '/login/';
                 return;
             }

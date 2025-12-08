@@ -1,0 +1,527 @@
+<!-- =============================================================================
+     Form Builder - Public Form Page
+     Updated: 2025-12-07
+     Description: Public-facing form for respondents with theme support
+============================================================================= -->
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>{{ form.title }}</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <!-- Google Fonts for theme support -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Lato:wght@400;700&family=Montserrat:wght@400;500;600;700&family=Open+Sans:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600;700&family=Poppins:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        [x-cloak] { display: none !important; }
+        
+        /* Conversational mode animations */
+        .question-enter {
+            animation: slideUp 0.4s ease-out;
+        }
+        
+        @keyframes slideUp {
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        
+        /* Dynamic theme styles */
+        .theme-bg { background-color: var(--theme-bg, #F9FAFB); }
+        .theme-card { background-color: var(--theme-card, #FFFFFF); }
+        .theme-text { color: var(--theme-text, #111827); }
+        .theme-primary { background-color: var(--theme-primary, #3B82F6); }
+        .theme-primary-text { color: var(--theme-primary, #3B82F6); }
+        
+        /* Input styles based on theme */
+        .input-bordered {
+            border: 1px solid #D1D5DB;
+            border-radius: 0.5rem;
+        }
+        .input-bordered:focus {
+            border-color: var(--theme-primary, #3B82F6);
+            box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+        }
+        .input-underlined {
+            border: none;
+            border-bottom: 2px solid #D1D5DB;
+            border-radius: 0;
+            background: transparent;
+        }
+        .input-underlined:focus {
+            border-bottom-color: var(--theme-primary, #3B82F6);
+            box-shadow: none;
+        }
+        .input-filled {
+            border: none;
+            background-color: #F3F4F6;
+            border-radius: 0.5rem;
+        }
+        .input-filled:focus {
+            background-color: #E5E7EB;
+            box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+        }
+        
+        /* Button styles based on theme */
+        .btn-rounded { border-radius: 0.5rem; }
+        .btn-pill { border-radius: 9999px; }
+        .btn-square { border-radius: 0; }
+    </style>
+</head>
+<body class="h-full" 
+      x-data="publicForm({{ form_id }}, '{{ form.mode }}')" 
+      x-init="init()"
+      :style="`
+        --theme-primary: ${theme.primaryColor};
+        --theme-bg: ${theme.backgroundColor};
+        --theme-text: ${theme.textColor};
+        --theme-card: ${theme.cardColor};
+        font-family: ${theme.fontFamily};
+        font-size: ${theme.fontSize};
+        background-color: ${theme.backgroundColor};
+        ${theme.backgroundImage ? 'background-image: url(' + theme.backgroundImage + '); background-size: cover; background-position: center; background-attachment: fixed;' : ''}
+      `">
+    
+    <!-- Loading state -->
+    <div x-show="loading" class="h-full flex items-center justify-center">
+        <svg class="animate-spin h-8 w-8 text-blue-600" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+        </svg>
+    </div>
+    
+    <!-- Background overlay for background images -->
+    <div x-show="theme.backgroundImage && theme.backgroundOverlay > 0" 
+         class="fixed inset-0 pointer-events-none"
+         :style="`background-color: rgba(0,0,0,${theme.backgroundOverlay / 100})`"></div>
+    
+    <!-- Traditional Mode -->
+    <div x-show="!loading && mode === 'traditional'" x-cloak class="min-h-full py-8 px-4 relative z-10">
+        <div class="max-w-2xl mx-auto">
+            <div class="rounded-xl shadow-lg overflow-hidden" :style="`background-color: ${theme.cardColor}`">
+                <!-- Header -->
+                <div class="p-8 border-b border-gray-100">
+                    <h1 class="text-2xl font-bold" :style="`color: ${theme.textColor}`" x-text="form.title"></h1>
+                    <p class="mt-2 opacity-75" :style="`color: ${theme.textColor}`" x-text="form.description"></p>
+                </div>
+                
+                <!-- Form content -->
+                <form @submit.prevent="submitForm()" class="p-8">
+                    <template x-for="(section, sIndex) in form.sections" :key="section.id">
+                        <div class="mb-8">
+                            <h2 class="text-lg font-semibold mb-4" :style="`color: ${theme.textColor}`" x-text="section.title"></h2>
+                            
+                            <template x-for="(question, qIndex) in section.questions" :key="question.id">
+                                <div class="mb-6">
+                                    <label :for="`q_${question.id}`" class="block text-sm font-medium mb-2" :style="`color: ${theme.textColor}`">
+                                        <span x-text="question.label"></span>
+                                        <span x-show="question.required" class="text-red-500 ml-1">*</span>
+                                    </label>
+                                    
+                                    <p x-show="question.description" class="text-sm opacity-60 mb-2" :style="`color: ${theme.textColor}`" x-text="question.description"></p>
+                                    
+                                    <!-- Short text -->
+                                    <template x-if="question.type === 'short_text'">
+                                        <input type="text" 
+                                               :id="`q_${question.id}`"
+                                               x-model="answers[question.id]"
+                                               :required="question.required"
+                                               :placeholder="question.config?.placeholder"
+                                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                                    </template>
+                                    
+                                    <!-- Long text -->
+                                    <template x-if="question.type === 'long_text'">
+                                        <textarea :id="`q_${question.id}`"
+                                                  x-model="answers[question.id]"
+                                                  :required="question.required"
+                                                  :placeholder="question.config?.placeholder"
+                                                  rows="4"
+                                                  class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"></textarea>
+                                    </template>
+                                    
+                                    <!-- Email -->
+                                    <template x-if="question.type === 'email'">
+                                        <input type="email"
+                                               :id="`q_${question.id}`"
+                                               x-model="answers[question.id]"
+                                               :required="question.required"
+                                               :placeholder="question.config?.placeholder || 'email@example.com'"
+                                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                                    </template>
+                                    
+                                    <!-- Number -->
+                                    <template x-if="question.type === 'number'">
+                                        <input type="number"
+                                               :id="`q_${question.id}`"
+                                               x-model="answers[question.id]"
+                                               :required="question.required"
+                                               :min="question.config?.min"
+                                               :max="question.config?.max"
+                                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                                    </template>
+                                    
+                                    <!-- Date -->
+                                    <template x-if="question.type === 'date'">
+                                        <input type="date"
+                                               :id="`q_${question.id}`"
+                                               x-model="answers[question.id]"
+                                               :required="question.required"
+                                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                                    </template>
+                                    
+                                    <!-- Single choice (radio) -->
+                                    <template x-if="question.type === 'single_choice'">
+                                        <div class="space-y-2">
+                                            <template x-for="opt in question.options" :key="opt.id">
+                                                <label class="flex items-center gap-3 p-3 border border-gray-200 rounded-lg hover:bg-gray-50 cursor-pointer">
+                                                    <input type="radio"
+                                                           :name="`q_${question.id}`"
+                                                           :value="opt.value"
+                                                           x-model="answers[question.id]"
+                                                           :required="question.required"
+                                                           class="text-blue-600 focus:ring-blue-500">
+                                                    <span x-text="opt.label"></span>
+                                                </label>
+                                            </template>
+                                        </div>
+                                    </template>
+                                    
+                                    <!-- Multiple choice (checkbox) -->
+                                    <template x-if="question.type === 'multiple_choice'">
+                                        <div class="space-y-2">
+                                            <template x-for="opt in question.options" :key="opt.id">
+                                                <label class="flex items-center gap-3 p-3 border border-gray-200 rounded-lg hover:bg-gray-50 cursor-pointer">
+                                                    <input type="checkbox"
+                                                           :value="opt.value"
+                                                           x-model="answers[question.id]"
+                                                           class="text-blue-600 rounded focus:ring-blue-500">
+                                                    <span x-text="opt.label"></span>
+                                                </label>
+                                            </template>
+                                        </div>
+                                    </template>
+                                    
+                                    <!-- Dropdown -->
+                                    <template x-if="question.type === 'dropdown'">
+                                        <select :id="`q_${question.id}`"
+                                                x-model="answers[question.id]"
+                                                :required="question.is_required"
+                                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                                            <option value="">Select an option</option>
+                                            <template x-for="opt in question.options" :key="opt.id">
+                                                <option :value="opt.value" x-text="opt.label"></option>
+                                            </template>
+                                        </select>
+                                    </template>
+                                    
+                                    <!-- Validation error -->
+                                    <p x-show="errors[question.id]" 
+                                       class="mt-1 text-sm text-red-600" 
+                                       x-text="errors[question.id]"></p>
+                                </div>
+                            </template>
+                        </div>
+                    </template>
+                    
+                    <!-- Submit button -->
+                    <button type="submit"
+                            :disabled="submitting"
+                            :class="getButtonClasses()"
+                            :style="`background-color: ${theme.primaryColor}; color: white;`"
+                            class="w-full py-3 font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:opacity-90 transition-opacity">
+                        <span x-show="!submitting">Submit</span>
+                        <span x-show="submitting" class="flex items-center justify-center gap-2">
+                            <svg class="animate-spin h-5 w-5" fill="none" viewBox="0 0 24 24">
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                            </svg>
+                            Submitting...
+                        </span>
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Conversational Mode -->
+    <div x-show="!loading && mode === 'conversational'" x-cloak class="h-full flex flex-col">
+        <!-- Progress bar -->
+        <div class="fixed top-0 left-0 right-0 h-1 bg-gray-200">
+            <div class="h-full bg-blue-600 transition-all duration-300" 
+                 :style="`width: ${progress}%`"></div>
+        </div>
+        
+        <!-- Question container -->
+        <div class="flex-1 flex items-center justify-center p-8">
+            <div class="max-w-xl w-full question-enter" :key="currentQuestionIndex">
+                <template x-if="currentQuestion">
+                    <div>
+                        <p class="text-sm text-gray-500 mb-2">
+                            Question <span x-text="currentQuestionIndex + 1"></span> of <span x-text="totalQuestions"></span>
+                        </p>
+                        
+                        <h2 class="text-2xl font-bold text-gray-900 mb-2" x-text="currentQuestion.label"></h2>
+                        
+                        <p x-show="currentQuestion.description" class="text-gray-600 mb-6" x-text="currentQuestion.description"></p>
+                        
+                        <div class="mt-8">
+                            <!-- Render input based on type (same as traditional) -->
+                            <template x-if="currentQuestion.type === 'short_text'">
+                                <input type="text"
+                                       x-model="answers[currentQuestion.id]"
+                                       @keydown.enter="nextQuestion()"
+                                       :placeholder="currentQuestion.config?.placeholder || 'Type your answer...'"
+                                       class="w-full text-xl px-0 py-4 border-0 border-b-2 border-gray-300 focus:border-blue-600 focus:ring-0 bg-transparent"
+                                       autofocus>
+                            </template>
+                            
+                            <template x-if="currentQuestion.type === 'long_text'">
+                                <textarea x-model="answers[currentQuestion.id]"
+                                          :placeholder="currentQuestion.config?.placeholder || 'Type your answer...'"
+                                          rows="4"
+                                          class="w-full text-lg px-4 py-3 border-2 border-gray-300 rounded-lg focus:border-blue-600 focus:ring-0"></textarea>
+                            </template>
+                            
+                            <template x-if="currentQuestion.type === 'single_choice'">
+                                <div class="space-y-3">
+                                    <template x-for="(opt, i) in currentQuestion.options" :key="opt.id">
+                                        <button type="button"
+                                                @click="answers[currentQuestion.id] = opt.value; setTimeout(() => nextQuestion(), 300)"
+                                                :class="answers[currentQuestion.id] === opt.value ? 'border-blue-600 bg-blue-50' : 'border-gray-200 hover:border-gray-300'"
+                                                class="w-full flex items-center gap-4 p-4 text-left border-2 rounded-lg transition-colors">
+                                            <span class="flex-shrink-0 w-8 h-8 flex items-center justify-center rounded bg-gray-100 text-sm font-medium"
+                                                  x-text="String.fromCharCode(65 + i)"></span>
+                                            <span x-text="opt.label"></span>
+                                        </button>
+                                    </template>
+                                </div>
+                            </template>
+                        </div>
+                        
+                        <!-- Error message -->
+                        <p x-show="errors[currentQuestion.id]" 
+                           class="mt-4 text-red-600" 
+                           x-text="errors[currentQuestion.id]"></p>
+                    </div>
+                </template>
+            </div>
+        </div>
+        
+        <!-- Navigation -->
+        <div class="flex-shrink-0 p-4 border-t border-gray-200 bg-white">
+            <div class="max-w-xl mx-auto flex items-center justify-between">
+                <button @click="prevQuestion()"
+                        :disabled="currentQuestionIndex === 0"
+                        class="flex items-center gap-2 px-4 py-2 text-gray-600 hover:text-gray-900 disabled:opacity-30 disabled:cursor-not-allowed">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+                    </svg>
+                    Back
+                </button>
+                
+                <template x-if="currentQuestionIndex < totalQuestions - 1">
+                    <button @click="nextQuestion()"
+                            class="flex items-center gap-2 px-6 py-2 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700">
+                        Next
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+                        </svg>
+                    </button>
+                </template>
+                
+                <template x-if="currentQuestionIndex === totalQuestions - 1">
+                    <button @click="submitForm()"
+                            :disabled="submitting"
+                            class="flex items-center gap-2 px-6 py-2 bg-green-600 text-white font-medium rounded-lg hover:bg-green-700 disabled:opacity-50">
+                        <span x-show="!submitting">Submit</span>
+                        <span x-show="submitting">Submitting...</span>
+                    </button>
+                </template>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Success screen -->
+    <div x-show="submitted" x-cloak class="h-full flex items-center justify-center p-8 relative z-10">
+        <div class="text-center p-8 rounded-xl" :style="`background-color: ${theme.cardColor}`">
+            <div class="inline-flex items-center justify-center w-16 h-16 rounded-full mb-6"
+                 :style="`background-color: ${theme.primaryColor}20`">
+                <svg class="w-8 h-8" :style="`color: ${theme.primaryColor}`" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                </svg>
+            </div>
+            <h2 class="text-2xl font-bold mb-2" :style="`color: ${theme.textColor}`">Thank you!</h2>
+            <p :style="`color: ${theme.textColor}; opacity: 0.75`" x-text="form.thank_you_message || 'Your response has been submitted successfully.'"></p>
+        </div>
+    </div>
+
+    <script>
+        function publicForm(formId, mode) {
+            return {
+                formId: formId,
+                mode: mode,
+                form: { sections: [] },
+                answers: {},
+                errors: {},
+                loading: true,
+                submitting: false,
+                submitted: false,
+                currentQuestionIndex: 0,
+                allQuestions: [],
+                
+                // Default theme
+                theme: {
+                    primaryColor: '#3B82F6',
+                    backgroundColor: '#F9FAFB',
+                    textColor: '#111827',
+                    cardColor: '#FFFFFF',
+                    fontFamily: 'Inter, sans-serif',
+                    fontSize: '16px',
+                    buttonStyle: 'rounded',
+                    inputStyle: 'bordered',
+                    backgroundImage: '',
+                    backgroundOverlay: 0
+                },
+                
+                async init() {
+                    try {
+                        // Fetch form structure (public endpoint)
+                        const response = await fetch(`/api/forms/${this.formId}/public/`);
+                        const data = await response.json();
+                        this.form = data.data;
+                        
+                        // Apply theme if present
+                        if (this.form.theme) {
+                            this.theme = { ...this.theme, ...this.form.theme };
+                        }
+                        
+                        // Flatten questions for conversational mode
+                        this.form.sections.forEach(section => {
+                            section.questions.forEach(q => {
+                                this.allQuestions.push(q);
+                                // Initialize multiple choice as array
+                                if (q.type === 'multiple_choice') {
+                                    this.answers[q.id] = [];
+                                }
+                            });
+                        });
+                    } catch (error) {
+                        console.error('Failed to load form:', error);
+                    } finally {
+                        this.loading = false;
+                    }
+                },
+                
+                getInputClasses() {
+                    const style = this.theme.inputStyle || 'bordered';
+                    const base = 'w-full px-4 py-2 transition-colors outline-none';
+                    
+                    switch (style) {
+                        case 'underlined':
+                            return `${base} input-underlined`;
+                        case 'filled':
+                            return `${base} input-filled`;
+                        default:
+                            return `${base} input-bordered`;
+                    }
+                },
+                
+                getButtonClasses() {
+                    const style = this.theme.buttonStyle || 'rounded';
+                    
+                    switch (style) {
+                        case 'pill':
+                            return 'btn-pill';
+                        case 'square':
+                            return 'btn-square';
+                        default:
+                            return 'btn-rounded';
+                    }
+                },
+                
+                get currentQuestion() {
+                    return this.allQuestions[this.currentQuestionIndex];
+                },
+                
+                get totalQuestions() {
+                    return this.allQuestions.length;
+                },
+                
+                get progress() {
+                    if (this.totalQuestions === 0) return 0;
+                    return Math.round(((this.currentQuestionIndex + 1) / this.totalQuestions) * 100);
+                },
+                
+                nextQuestion() {
+                    if (this.currentQuestionIndex < this.totalQuestions - 1) {
+                        // Validate current question if required
+                        const q = this.currentQuestion;
+                        if (q.required && !this.answers[q.id]) {
+                            this.errors[q.id] = 'This field is required';
+                            return;
+                        }
+                        this.errors[q.id] = null;
+                        this.currentQuestionIndex++;
+                    }
+                },
+                
+                prevQuestion() {
+                    if (this.currentQuestionIndex > 0) {
+                        this.currentQuestionIndex--;
+                    }
+                },
+                
+                async submitForm() {
+                    this.submitting = true;
+                    this.errors = {};
+                    
+                    // Validate all required fields
+                    let hasErrors = false;
+                    this.allQuestions.forEach(q => {
+                        if (q.required) {
+                            const answer = this.answers[q.id];
+                            if (!answer || (Array.isArray(answer) && answer.length === 0)) {
+                                this.errors[q.id] = 'This field is required';
+                                hasErrors = true;
+                            }
+                        }
+                    });
+                    
+                    if (hasErrors) {
+                        this.submitting = false;
+                        return;
+                    }
+                    
+                    try {
+                        // Submit response (will implement in Phase 5)
+                        await fetch(`/api/forms/${this.formId}/responses/`, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content
+                            },
+                            body: JSON.stringify({ answers: this.answers })
+                        });
+                        
+                        this.submitted = true;
+                    } catch (error) {
+                        console.error('Submit failed:', error);
+                    } finally {
+                        this.submitting = false;
+                    }
+                }
+            };
+        }
+    </script>
+</body>
+</html>

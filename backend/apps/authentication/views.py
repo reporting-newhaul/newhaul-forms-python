@@ -18,6 +18,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from drf_spectacular.utils import extend_schema, OpenApiResponse, OpenApiParameter
+from django.contrib.auth import login as django_login
 
 from apps.core.mixins import SuccessResponseMixin
 from apps.users.serializers import UserSerializer
@@ -91,6 +92,9 @@ class LoginView(SuccessResponseMixin, APIView):
         
         # Perform login
         auth_data = provider.login(request, user, remember_me=remember_me)
+        
+        # Also create Django session for @login_required views
+        django_login(request, user)
         
         return self.success_response(
             data=auth_data,

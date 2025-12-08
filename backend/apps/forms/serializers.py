@@ -233,15 +233,7 @@ class FormCreateSerializer(serializers.ModelSerializer):
         """Create form with owner from request."""
         validated_data['owner'] = self.context['request'].user
         form = Form.objects.create(**validated_data)
-        
-        # Create default section
-        FormSection.objects.create(
-            form=form,
-            title='Section 1',
-            mode='traditional' if form.mode != 'conversational' else 'conversational',
-            order_index=0
-        )
-        
+        # Note: Default section is created by the frontend
         return form
 
 

@@ -104,6 +104,10 @@
     </div>
 
     <script>
+        // Clear any old invalid tokens when landing on login page
+        localStorage.removeItem('access_token');
+        localStorage.removeItem('refresh_token');
+        
         function loginForm() {
             return {
                 email: '',
@@ -124,7 +128,7 @@
                                 'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content
                             },
                             body: JSON.stringify({
-                                email_or_username: this.email,
+                                username: this.email,
                                 password: this.password,
                                 remember_me: this.rememberMe
                             })
@@ -137,11 +141,11 @@
                         }
                         
                         // Store tokens
-                        localStorage.setItem('access_token', data.data.access);
-                        localStorage.setItem('refresh_token', data.data.refresh);
+                        localStorage.setItem('access_token', data.data.access_token);
+                        localStorage.setItem('refresh_token', data.data.refresh_token);
                         
-                        // Redirect to dashboard
-                        window.location.href = '{% url "dashboard" %}';
+                        // Redirect to forms list
+                        window.location.href = '/forms/';
                     } catch (err) {
                         this.error = err.message;
                     } finally {

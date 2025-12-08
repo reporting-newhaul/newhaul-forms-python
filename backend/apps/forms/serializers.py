@@ -1,7 +1,7 @@
 # =============================================================================
 # Form Builder - Form Serializers
-# Created: 2025-12-07
-# Description: Serializers for Form, Section, Question, Option, Share models
+# Updated: 2025-12-08
+# Changes: Fixed FormShareCreateSerializer to accept 'user' field instead of 'user_id'
 # =============================================================================
 """
 Serializers for form-related models.
@@ -287,13 +287,13 @@ class FormShareSerializer(serializers.ModelSerializer):
 class FormShareCreateSerializer(serializers.ModelSerializer):
     """Serializer for creating form shares."""
     
-    user_id = serializers.IntegerField(write_only=True)
+    user = serializers.IntegerField(write_only=True)
     
     class Meta:
         model = FormShare
-        fields = ['user_id', 'permission']
+        fields = ['user', 'permission']
     
-    def validate_user_id(self, value):
+    def validate_user(self, value):
         """Validate user exists and is not the form owner."""
         from apps.users.models import User
         
@@ -310,7 +310,7 @@ class FormShareCreateSerializer(serializers.ModelSerializer):
     
     def create(self, validated_data):
         """Create form share."""
-        user_id = validated_data.pop('user_id')
+        user_id = validated_data.pop('user')
         form = self.context['form']
         
         share, created = FormShare.objects.update_or_create(

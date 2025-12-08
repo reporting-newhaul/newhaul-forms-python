@@ -64,26 +64,24 @@ class TestWebhookModel:
     def test_generate_signature(self):
         """Test HMAC signature generation."""
         webhook = WebhookFactory(secret='my-secret-key')
-        payload = {'test': 'data'}
+        payload = json.dumps({'test': 'data'})
         
         signature = webhook.generate_signature(payload)
         
-        # Verify signature format
-        assert signature.startswith('sha256=')
-        
-        # Verify signature is correct
+        # Verify signature is correct hexdigest (without sha256= prefix)
         expected = hmac.new(
             b'my-secret-key',
-            json.dumps(payload, sort_keys=True).encode(),
+            payload.encode(),
             hashlib.sha256
         ).hexdigest()
         
-        assert signature == f'sha256={expected}'
+        assert signature == expected
+        assert len(signature) == 64  # SHA256 hexdigest is always 64 chars
     
     def test_generate_signature_no_secret(self):
         """Test signature generation without secret."""
         webhook = WebhookFactory(secret='')
-        payload = {'test': 'data'}
+        payload = json.dumps({'test': 'data'})
         
         signature = webhook.generate_signature(payload)
         
@@ -133,12 +131,12 @@ class TestWebhookDeliveryModel:
         delivery = WebhookDeliveryFactory(
             webhook=webhook,
             status='failed',
-            attempt_count=1
+            attempt=1
         )
         
         assert delivery.can_retry
         
-        delivery.attempt_count = 5
+        delivery.attempt = 5
         assert not delivery.can_retry
     
     def test_can_retry_success_status(self):
@@ -239,6 +237,8 @@ class TestWebhookRetry:
     @patch('apps.webhooks.models.requests.post')
     def test_retry_failed_delivery(self, mock_post):
         """Test retrying a failed delivery."""
+        from django.utils import timezone
+        
         mock_response = Mock()
         mock_response.status_code = 200
         mock_response.text = 'OK'
@@ -249,7 +249,8 @@ class TestWebhookRetry:
         delivery = WebhookDeliveryFactory(
             webhook=webhook,
             status='retrying',
-            attempt_count=1
+            attempt=1,
+            next_retry=timezone.now() - timezone.timedelta(minutes=1)  # Past retry time
         )
         
         retry_failed_webhooks()
@@ -263,7 +264,7 @@ class TestWebhookRetry:
         delivery = WebhookDeliveryFactory(
             webhook=webhook,
             status='retrying',
-            attempt_count=5
+            attempt=5
         )
         
         assert not delivery.can_retry

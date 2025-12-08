@@ -1,7 +1,7 @@
 # =============================================================================
 # Form Builder - Approval Workflow Models
-# Updated: 2025-12-07
-# Description: Multi-step approval workflows for form responses
+# Updated: 2025-12-08
+# Changes: Import send_template_email at module level for test mocking
 # =============================================================================
 """
 Approval workflow models.
@@ -18,6 +18,7 @@ from django.db import models
 from django.conf import settings
 from django.utils import timezone
 from apps.core.models import TimeStampedModel
+from apps.core.email import send_template_email
 
 
 class ApprovalStatus(models.TextChoices):
@@ -349,8 +350,6 @@ class ApprovalRequest(TimeStampedModel):
     
     def _notify_approvers(self, step):
         """Send notification to approvers for a step."""
-        from apps.core.email import send_template_email
-        
         approvers = step.get_approvers(self.response)
         for approver in approvers:
             if approver.email:
@@ -369,8 +368,6 @@ class ApprovalRequest(TimeStampedModel):
     
     def _notify_completion(self):
         """Send notification when workflow completes."""
-        from apps.core.email import send_template_email
-        
         if not self.workflow.notify_on_complete:
             return
         
@@ -403,8 +400,6 @@ class ApprovalRequest(TimeStampedModel):
     
     def _notify_rejection(self, rejector, comment):
         """Send notification when submission is rejected."""
-        from apps.core.email import send_template_email
-        
         # Notify respondent if authenticated
         if self.response.respondent and self.response.respondent.email:
             send_template_email(

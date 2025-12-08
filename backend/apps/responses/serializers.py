@@ -285,7 +285,7 @@ class FormResponseSubmitSerializer(serializers.Serializer):
         x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
         if x_forwarded_for:
             return x_forwarded_for.split(',')[0].strip()
-        return request.META.get('REMOTE_ADDR')
+        return request.META.get('REMOTE_ADDR', '127.0.0.1')
 
 
 class FormResponseEditSerializer(serializers.ModelSerializer):
@@ -392,4 +392,4 @@ class FormResponseDraftSerializer(serializers.Serializer):
         x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
         if x_forwarded_for:
             return x_forwarded_for.split(',')[0].strip()
-        return request.META.get('REMOTE_ADDR')
+        return request.META.get('REMOTE_ADDR', '127.0.0.1')

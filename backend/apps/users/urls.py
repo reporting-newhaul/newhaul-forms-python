@@ -1,7 +1,7 @@
 # =============================================================================
 # Form Builder - User URLs
-# Created: 2025-12-07
-# Description: URL patterns for user management
+# Updated: 2025-12-08
+# Changes: Fixed URL names to match test expectations (user-me, user-change-password)
 # =============================================================================
 """
 URL patterns for user management endpoints.
@@ -22,8 +22,8 @@ router.register('', UserViewSet, basename='user')
 
 urlpatterns = [
     # Current user endpoints (must come before router)
-    path('me/', CurrentUserView.as_view(), name='current-user'),
-    path('me/password/', PasswordChangeView.as_view(), name='change-password'),
+    path('me/', CurrentUserView.as_view(), name='user-me'),
+    path('me/password/', PasswordChangeView.as_view(), name='user-change-password'),
     
     # Admin user management
     path('', include(router.urls)),

@@ -1,7 +1,7 @@
 # =============================================================================
 # Form Builder - Response Views
-# Updated: 2025-12-07
-# Description: API views for form responses, exports, and analytics
+# Updated: 2025-12-08
+# Changes: Fixed analytics endpoint to return submitted_count, fixed dropoff structure
 # =============================================================================
 """
 Response management API views.
@@ -106,8 +106,8 @@ class FormResponseViewSet(SuccessResponseMixin, viewsets.ModelViewSet):
         
         if page is not None:
             serializer = self.get_serializer(page, many=True)
-            paginated_data = self.paginator.get_paginated_response(serializer.data).data
-            return self.success_response(data=paginated_data)
+            # get_paginated_response already wraps in success/data format
+            return self.paginator.get_paginated_response(serializer.data)
         
         serializer = self.get_serializer(queryset, many=True)
         return self.success_response(data={'results': serializer.data, 'count': len(serializer.data)})
@@ -321,7 +321,7 @@ class FormResponseViewSet(SuccessResponseMixin, viewsets.ModelViewSet):
         
         return self.success_response(data={
             'total_responses': total,
-            'submitted': submitted,
+            'submitted_count': submitted,
             'drafts': drafts,
             'completion_rate': round(completion_rate, 1),
             'avg_completion_time': round(avg_time, 1) if avg_time else None,
@@ -373,8 +373,10 @@ class FormResponseViewSet(SuccessResponseMixin, viewsets.ModelViewSet):
             prev_answered = answered
         
         return self.success_response(data={
-            'total_started': total_responses,
-            'questions': dropoff_data
+            'dropoff': {
+                'total_started': total_responses,
+                'questions': dropoff_data
+            }
         })
     
     @action(detail=False, methods=['get'])
@@ -438,9 +440,9 @@ class PublicFormSubmitView(SuccessResponseMixin, APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
     
-    def post(self, request, form_id):
+    def post(self, request, slug):
         """Submit a complete form response."""
-        form = get_object_or_404(Form, id=form_id)
+        form = get_object_or_404(Form, slug=slug)
         
         if form.status != FormStatus.PUBLISHED:
             return Response(
@@ -470,9 +472,9 @@ class PublicFormDraftView(SuccessResponseMixin, APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
     
-    def post(self, request, form_id):
+    def post(self, request, slug):
         """Save a draft response."""
-        form = get_object_or_404(Form, id=form_id, status=FormStatus.PUBLISHED)
+        form = get_object_or_404(Form, slug=slug, status=FormStatus.PUBLISHED)
         resume_token = request.data.get('resume_token', '')
         
         serializer = FormResponseDraftSerializer(
@@ -494,9 +496,9 @@ class PublicFormResumeView(SuccessResponseMixin, APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
     
-    def get(self, request, form_id, token):
+    def get(self, request, slug, token):
         """Get a draft response by resume token."""
-        form = get_object_or_404(Form, id=form_id)
+        form = get_object_or_404(Form, slug=slug)
         
         try:
             response = FormResponse.objects.get(
@@ -528,9 +530,9 @@ class FileUploadView(SuccessResponseMixin, APIView):
     authentication_classes = []
     parser_classes = [MultiPartParser, FormParser]
     
-    def post(self, request, form_id):
+    def post(self, request, slug):
         """Upload a file."""
-        form = get_object_or_404(Form, id=form_id, status=FormStatus.PUBLISHED)
+        form = get_object_or_404(Form, slug=slug, status=FormStatus.PUBLISHED)
         
         file = request.FILES.get('file')
         question_id = request.data.get('question_id')
@@ -559,10 +561,10 @@ class FileUploadView(SuccessResponseMixin, APIView):
         
         file_uuid = uuid.uuid4()
         stored_filename = f"{file_uuid}.{ext}"
-        upload_dir = os.path.join(settings.MEDIA_ROOT, 'responses', str(form_id))
+        upload_dir = os.path.join(settings.MEDIA_ROOT, 'responses', str(form.id))
         os.makedirs(upload_dir, exist_ok=True)
         
-        file_path = os.path.join('responses', str(form_id), stored_filename)
+        file_path = os.path.join('responses', str(form.id), stored_filename)
         full_path = os.path.join(settings.MEDIA_ROOT, file_path)
         
         md5 = hashlib.md5()

@@ -352,7 +352,7 @@ class WebhookDeliveryFactory(DjangoModelFactory):
     event = 'submission'
     status = 'pending'
     payload = factory.LazyFunction(lambda: {'test': 'data'})
-    attempt_count = 0
+    attempt = 0
 
 
 # =============================================================================

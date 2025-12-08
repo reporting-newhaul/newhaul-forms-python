@@ -69,6 +69,7 @@ class FormResponse(TimeStampedModel):
         max_length=64,
         unique=True,
         blank=True,
+        default='',
         help_text='Token to resume incomplete submission'
     )
     submitted_at = models.DateTimeField(
@@ -108,7 +109,8 @@ class FormResponse(TimeStampedModel):
     
     def save(self, *args, **kwargs):
         """Generate resume token if not set."""
-        if not self.resume_token:
+        if not self.resume_token or self.resume_token == '':
+            # Generate unique token (secrets imported at module level)
             self.resume_token = secrets.token_urlsafe(32)
         super().save(*args, **kwargs)
     

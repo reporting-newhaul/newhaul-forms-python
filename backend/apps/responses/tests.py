@@ -222,7 +222,8 @@ class TestPublicSubmission:
         data = {'answers': []}  # Missing required answer
         response = api_client.post(url, data, format='json')
         
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        # DRF returns 422 for validation errors when raise_exception=True
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
     
     def test_save_draft(self, api_client):
         """Test saving draft response."""

@@ -1,7 +1,7 @@
 # =============================================================================
 # Form Builder - User Views
-# Created: 2025-12-07
-# Description: API views for user management
+# Updated: 2025-12-08
+# Changes: Allow users to retrieve their own profile via user-detail endpoint
 # =============================================================================
 """
 User management API views.
@@ -125,24 +125,38 @@ class UserViewSet(SuccessResponseMixin, viewsets.ModelViewSet):
     """
     Admin viewset for user management.
     
-    Requires admin role for all operations.
+    Requires admin role for list/create/update/delete operations.
+    Users can retrieve their own profile via GET /api/users/{id}/.
     
     Endpoints:
-        GET /api/users/              - List all users
-        POST /api/users/             - Create new user
-        GET /api/users/{id}/         - Get user details
-        PUT /api/users/{id}/         - Update user
-        PATCH /api/users/{id}/       - Partial update user
-        DELETE /api/users/{id}/      - Delete user
+        GET /api/users/              - List all users (admin only)
+        POST /api/users/             - Create new user (admin only)
+        GET /api/users/{id}/         - Get user details (admin or self)
+        PUT /api/users/{id}/         - Update user (admin only)
+        PATCH /api/users/{id}/       - Partial update user (admin only)
+        DELETE /api/users/{id}/      - Delete user (admin only)
     """
     
     queryset = User.objects.all()
-    permission_classes = [IsAuthenticated, IsAdmin]
+    permission_classes = [IsAuthenticated]
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     filterset_fields = ['role', 'is_active']
     search_fields = ['username', 'email', 'first_name', 'last_name']
     ordering_fields = ['username', 'email', 'date_joined', 'role']
     ordering = ['-date_joined']
+    
+    def get_permissions(self):
+        """
+        Return appropriate permissions based on action.
+        
+        @return: List of permission instances.
+        """
+        if self.action == 'retrieve':
+            # Users can retrieve their own profile
+            return [IsAuthenticated()]
+        else:
+            # All other actions require admin
+            return [IsAuthenticated(), IsAdmin()]
     
     def get_serializer_class(self):
         """
@@ -177,10 +191,20 @@ class UserViewSet(SuccessResponseMixin, viewsets.ModelViewSet):
         """
         Get a specific user's details.
         
+        Users can only retrieve their own profile unless they are admin.
+        
         @param request: The incoming request.
         @return: Response with user data.
         """
         instance = self.get_object()
+        
+        # Check if user is accessing their own profile or is admin
+        if instance != request.user and not IsAdmin().has_permission(request, self):
+            return Response(
+                {'success': False, 'error': {'message': 'You can only view your own profile.'}},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
         serializer = self.get_serializer(instance)
         return self.success_response(data=serializer.data)
     

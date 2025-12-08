@@ -1,7 +1,7 @@
 # =============================================================================
 # Form Builder - Pagination Classes
-# Created: 2025-12-07
-# Description: Custom pagination classes for REST API responses
+# Updated: 2025-12-08
+# Changes: Wrapped StandardResultsPagination response in success/data structure
 # =============================================================================
 """
 Custom pagination classes for the Form Builder REST API.
@@ -38,13 +38,16 @@ class StandardResultsPagination(PageNumberPagination):
         @return: Response object with pagination metadata.
         """
         return Response({
-            'results': data,
-            'count': self.page.paginator.count,
-            'page_size': self.get_page_size(self.request),
-            'current_page': self.page.number,
-            'total_pages': self.page.paginator.num_pages,
-            'next': self.get_next_link(),
-            'previous': self.get_previous_link(),
+            'success': True,
+            'data': {
+                'results': data,
+                'count': self.page.paginator.count,
+                'page_size': self.get_page_size(self.request),
+                'current_page': self.page.number,
+                'total_pages': self.page.paginator.num_pages,
+                'next': self.get_next_link(),
+                'previous': self.get_previous_link(),
+            }
         })
 
 

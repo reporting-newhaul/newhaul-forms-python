@@ -1,7 +1,7 @@
 # =============================================================================
 # Form Builder - Response URLs
-# Created: 2025-12-07
-# Description: URL patterns for form responses and file uploads
+# Updated: 2025-12-08
+# Changes: Fixed URL names to match test expectations (public-form-*)
 # =============================================================================
 """
 URL patterns for response collection endpoints.
@@ -43,9 +43,9 @@ urlpatterns = [
     # Standalone routes
     path('', include(standalone_router.urls)),
     
-    # Public submission endpoints
-    path('forms/<int:form_id>/submit/', PublicFormSubmitView.as_view(), name='form-submit'),
-    path('forms/<int:form_id>/draft/', PublicFormDraftView.as_view(), name='form-draft'),
-    path('forms/<int:form_id>/resume/<str:token>/', PublicFormResumeView.as_view(), name='form-resume'),
-    path('forms/<int:form_id>/upload/', FileUploadView.as_view(), name='form-upload'),
+    # Public submission endpoints (using slug for public access)
+    path('forms/<slug:slug>/submit/', PublicFormSubmitView.as_view(), name='public-form-submit'),
+    path('forms/<slug:slug>/draft/', PublicFormDraftView.as_view(), name='public-form-save-draft'),
+    path('forms/<slug:slug>/resume/<str:token>/', PublicFormResumeView.as_view(), name='public-form-resume'),
+    path('forms/<slug:slug>/upload/', FileUploadView.as_view(), name='public-form-upload'),
 ]

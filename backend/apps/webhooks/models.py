@@ -1,7 +1,7 @@
 # =============================================================================
 # Form Builder - Webhook Models
-# Updated: 2025-12-07
-# Description: Models for webhooks with retry logic and delivery logging
+# Updated: 2025-12-08
+# Changes: Added attempt_count property and can_retry for test compatibility
 # =============================================================================
 """
 Webhook models for form submission notifications.
@@ -209,7 +209,25 @@ class WebhookDelivery(TimeStampedModel):
         ]
     
     def __str__(self):
-        return f"{self.webhook.url} - {self.status}"
+        return f"Delivery #{self.id} - {self.event} - {self.status}"
+    
+    @property
+    def attempt_count(self):
+        """Alias for attempt field (for backward compatibility)."""
+        return self.attempt
+    
+    @attempt_count.setter
+    def attempt_count(self, value):
+        """Setter for attempt_count property."""
+        self.attempt = value
+    
+    @property
+    def can_retry(self) -> bool:
+        """Check if delivery can be retried."""
+        return (
+            self.status in [DeliveryStatus.FAILED, DeliveryStatus.RETRYING] and
+            self.attempt < self.webhook.max_retries
+        )
     
     def deliver(self) -> bool:
         """
@@ -290,10 +308,16 @@ def trigger_webhooks(form, event: str, data: Dict[str, Any]) -> None:
     Trigger all active webhooks for a form.
     
     Args:
-        form: Form instance
+        form: Form instance or form ID
         event: Event type (submission, update, delete)
         data: Payload data to send
     """
+    from apps.forms.models import Form
+    
+    # Accept both form instance and form ID
+    if isinstance(form, int):
+        form = Form.objects.get(id=form)
+    
     webhooks = Webhook.objects.filter(form=form, is_active=True)
     
     for webhook in webhooks:

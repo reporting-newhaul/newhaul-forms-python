@@ -103,9 +103,8 @@ class FormViewSet(SuccessResponseMixin, OrderingMixin, viewsets.ModelViewSet):
         
         if page is not None:
             serializer = self.get_serializer(page, many=True)
-            # Wrap pagination in success response format
-            paginated_data = self.paginator.get_paginated_response(serializer.data).data
-            return self.success_response(data=paginated_data)
+            # get_paginated_response already wraps in success/data format
+            return self.paginator.get_paginated_response(serializer.data)
         
         serializer = self.get_serializer(queryset, many=True)
         return self.success_response(data={'results': serializer.data, 'count': len(serializer.data)})

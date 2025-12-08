@@ -9,8 +9,8 @@ Test settings - optimized for fast test execution.
 
 from .base import *  # noqa: F401, F403
 
-# Debug off for tests
-DEBUG = False
+# Debug on for better error messages in tests
+DEBUG = True
 
 # Use in-memory SQLite for faster tests
 DATABASES = {
@@ -48,18 +48,32 @@ EMAIL_BACKEND = 'django.core.mail.backends.locmem.EmailBackend'
 # Media files for tests
 MEDIA_ROOT = BASE_DIR / 'test_media'
 
-# Logging - minimal for tests
+# Logging - enabled for debugging test failures
 LOGGING = {
     'version': 1,
-    'disable_existing_loggers': True,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'verbose': {
+            'format': '{levelname} {asctime} {module} {message}',
+            'style': '{',
+        },
+    },
     'handlers': {
-        'null': {
-            'class': 'logging.NullHandler',
+        'console': {
+            'class': 'logging.StreamHandler',
+            'formatter': 'verbose',
         },
     },
     'root': {
-        'handlers': ['null'],
-        'level': 'CRITICAL',
+        'handlers': ['console'],
+        'level': 'WARNING',
+    },
+    'loggers': {
+        'apps': {
+            'handlers': ['console'],
+            'level': 'DEBUG',
+            'propagate': False,
+        },
     },
 }
 

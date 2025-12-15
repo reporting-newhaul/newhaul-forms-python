@@ -36,6 +36,29 @@
         </div>
 
         <div class="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
+            {% if not registration_enabled %}
+            <!-- Registration Disabled Message -->
+            <div class="bg-white py-8 px-4 shadow sm:rounded-lg sm:px-10">
+                <div class="flex items-center justify-center mb-4">
+                    <svg class="w-16 h-16 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+                    </svg>
+                </div>
+                <h3 class="text-center text-lg font-medium text-gray-900 mb-2">
+                    Registration Disabled
+                </h3>
+                <p class="text-center text-sm text-gray-600">
+                    Public registration is currently disabled. Please contact your system administrator for access.
+                </p>
+                <div class="mt-6">
+                    <a href="{% url 'login' %}" 
+                       class="flex w-full justify-center rounded-lg border border-gray-300 bg-white py-2 px-4 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2">
+                        Back to Sign In
+                    </a>
+                </div>
+            </div>
+            {% else %}
+            <!-- Registration Form -->
             <div class="bg-white py-8 px-4 shadow sm:rounded-lg sm:px-10">
                 <!-- Error message -->
                 <div x-show="error" x-cloak class="mb-4 p-4 bg-red-50 border border-red-200 rounded-lg">
@@ -122,6 +145,7 @@
                     </div>
                 </form>
             </div>
+            {% endif %}
         </div>
     </div>
 

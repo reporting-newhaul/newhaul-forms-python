@@ -1,7 +1,14 @@
 # =============================================================================
 # Form Builder - Form Serializers
-# Updated: 2025-12-08
-# Changes: Fixed FormShareCreateSerializer to accept 'user' field instead of 'user_id'
+# Updated: 2025-12-15
+# Changes: 
+# - Fixed FormShareCreateSerializer to accept 'user' field instead of 'user_id'
+# - Added user_permission field to FormListSerializer and FormDetailSerializer
+# - Made QuestionOption label field optional (allow blank) for image_choice questions (2025-12-15)
+# - Made QuestionOption image_url field optional (allow null/blank) for non-image_choice questions (2025-12-15)
+# - Added 'admin' permission level for staff/superuser accounts (full access to all forms)
+# - Added 'status' field to FormUpdateSerializer to allow status changes via PATCH
+# - Made label field optional/blank for content block types (section_header, content_image, etc.) (2025-12-15)
 # =============================================================================
 """
 Serializers for form-related models.
@@ -41,9 +48,13 @@ class QuestionOptionSerializer(serializers.ModelSerializer):
 class QuestionOptionCreateSerializer(serializers.ModelSerializer):
     """Serializer for creating question options."""
     
+    label = serializers.CharField(required=False, allow_blank=True, default='')
+    image_url = serializers.CharField(required=False, allow_blank=True, allow_null=True, default='')
+    
     class Meta:
         model = QuestionOption
-        fields = ['label', 'value', 'image_url', 'order_index']
+        fields = ['id', 'label', 'value', 'image_url', 'order_index']
+        read_only_fields = ['id']
 
 
 # =============================================================================
@@ -72,6 +83,7 @@ class QuestionCreateSerializer(serializers.ModelSerializer):
     """Serializer for creating/updating questions."""
     
     options = QuestionOptionCreateSerializer(many=True, required=False)
+    label = serializers.CharField(required=False, allow_blank=True)
     
     class Meta:
         model = Question
@@ -86,6 +98,25 @@ class QuestionCreateSerializer(serializers.ModelSerializer):
         if value not in valid_types:
             raise serializers.ValidationError(f"Invalid question type. Must be one of: {valid_types}")
         return value
+    
+    def validate(self, data):
+        """Validate question data, allowing blank labels for content blocks."""
+        # Content block types don't need labels
+        content_block_types = [
+            QuestionType.SECTION_HEADER,
+            QuestionType.CONTENT_IMAGE,
+            QuestionType.CONTENT_VIDEO,
+            QuestionType.CONTENT_HTML
+        ]
+        
+        question_type = data.get('type') or (self.instance.type if self.instance else None)
+        
+        # For content blocks, label can be blank
+        if question_type in content_block_types:
+            if not data.get('label'):
+                data['label'] = ''  # Set to empty string if blank
+        
+        return data
     
     def create(self, validated_data):
         """Create question with nested options."""
@@ -172,19 +203,42 @@ class FormListSerializer(serializers.ModelSerializer):
     
     owner = UserMinimalSerializer(read_only=True)
     section_count = serializers.IntegerField(source='sections.count', read_only=True)
+    response_count = serializers.IntegerField(read_only=True)
     mode_display = serializers.CharField(source='get_mode_display', read_only=True)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     is_accepting_responses = serializers.BooleanField(read_only=True)
+    user_permission = serializers.SerializerMethodField()
     
     class Meta:
         model = Form
         fields = [
             'id', 'title', 'slug', 'description', 'owner',
             'mode', 'mode_display', 'status', 'status_display',
-            'access_type', 'section_count', 'is_accepting_responses',
-            'created_at', 'updated_at'
+            'access_type', 'section_count', 'response_count', 'is_accepting_responses',
+            'user_permission', 'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'slug', 'owner', 'created_at', 'updated_at']
+    
+    def get_user_permission(self, obj):
+        """Get current user's permission level for this form."""
+        request = self.context.get('request')
+        if not request or not request.user.is_authenticated:
+            return None
+        
+        # Admins have full access to all forms
+        if request.user.is_staff or request.user.is_superuser:
+            return 'admin'
+        
+        # Check if user is owner
+        if obj.owner_id == request.user.id:
+            return 'owner'
+        
+        # Check if user has shared access
+        share = obj.shares.filter(user=request.user).first()
+        if share:
+            return share.permission  # 'view' or 'edit'
+        
+        return None
 
 
 class FormDetailSerializer(serializers.ModelSerializer):
@@ -196,6 +250,7 @@ class FormDetailSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     access_type_display = serializers.CharField(source='get_access_type_display', read_only=True)
     is_accepting_responses = serializers.BooleanField(read_only=True)
+    user_permission = serializers.SerializerMethodField()
     
     class Meta:
         model = Form
@@ -205,10 +260,31 @@ class FormDetailSerializer(serializers.ModelSerializer):
             'access_type', 'access_type_display',
             'start_date', 'end_date', 'submission_limit',
             'theme_config', 'welcome_screen', 'thank_you_screen',
-            'is_accepting_responses', 'sections',
+            'is_accepting_responses', 'user_permission', 'sections',
             'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'slug', 'owner', 'created_at', 'updated_at']
+    
+    def get_user_permission(self, obj):
+        """Get current user's permission level for this form."""
+        request = self.context.get('request')
+        if not request or not request.user.is_authenticated:
+            return None
+        
+        # Admins have full access to all forms
+        if request.user.is_staff or request.user.is_superuser:
+            return 'admin'
+        
+        # Check if user is owner
+        if obj.owner_id == request.user.id:
+            return 'owner'
+        
+        # Check if user has shared access
+        share = obj.shares.filter(user=request.user).first()
+        if share:
+            return share.permission  # 'view' or 'edit'
+        
+        return None
 
 
 class FormCreateSerializer(serializers.ModelSerializer):
@@ -243,7 +319,7 @@ class FormUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Form
         fields = [
-            'title', 'description', 'mode', 'access_type',
+            'title', 'description', 'mode', 'status', 'access_type',
             'start_date', 'end_date', 'submission_limit',
             'theme_config', 'welcome_screen', 'thank_you_screen'
         ]

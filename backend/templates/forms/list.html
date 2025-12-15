@@ -1,6 +1,14 @@
 <!-- =============================================================================
      Form Builder - Forms List / Dashboard
-     Created: 2025-12-07
+     Updated: 2025-12-08
+     Changes: 
+     - Added form owner display on cards
+     - Added form sharing functionality (share button in footer and dropdown menu, only for owners)
+     - Share modal to manage user access with view/edit permissions
+     - Autocomplete user search dropdown (search by name, surname, username, or email)
+     - Permission-based UI: Edit/Analytics/Responses only for owners and edit users
+     - Admins (staff/superuser) always see share link and have full access
+     - Added toggle between card view and table view with localStorage persistence
      Description: Dashboard showing owned and shared forms with search and filters
 ============================================================================= -->
 {% extends 'base.html' %}
@@ -10,6 +18,7 @@
 {% block page_title %}My Forms{% endblock %}
 
 {% block header_actions %}
+{% if user.role == 'admin' or user.role == 'designer' %}
 <a href="{% url 'forms-create' %}" 
    class="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors">
     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -17,11 +26,12 @@
     </svg>
     New Form
 </a>
+{% endif %}
 {% endblock %}
 
 {% block content %}
 <div x-data="formsList()" x-init="loadForms()">
-    <!-- Search and Filters -->
+    <!-- Search, Filters, and View Toggle -->
     <div class="mb-6 flex flex-col sm:flex-row gap-4">
         <div class="flex-1 relative">
             <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -35,6 +45,26 @@
         </div>
         
         <div class="flex gap-2">
+            <!-- View Toggle -->
+            <div class="inline-flex rounded-lg border border-gray-300 bg-white p-1">
+                <button @click="viewMode = 'cards'; saveViewPreference()" 
+                        :class="viewMode === 'cards' ? 'bg-primary-100 text-primary-700' : 'text-gray-600 hover:text-gray-900'"
+                        class="inline-flex items-center px-3 py-1.5 rounded-md text-sm font-medium transition-colors"
+                        title="Card View">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/>
+                    </svg>
+                </button>
+                <button @click="viewMode = 'table'; saveViewPreference()" 
+                        :class="viewMode === 'table' ? 'bg-primary-100 text-primary-700' : 'text-gray-600 hover:text-gray-900'"
+                        class="inline-flex items-center px-3 py-1.5 rounded-md text-sm font-medium transition-colors"
+                        title="Table View">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16"/>
+                    </svg>
+                </button>
+            </div>
+            
             <select x-model="statusFilter" @change="loadForms()"
                     class="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500">
                 <option value="">All Status</option>
@@ -67,6 +97,10 @@
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" 
                   d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
         </svg>
+        {% if user.role == 'viewer' %}
+        <h3 class="mt-2 text-sm font-medium text-gray-900">No forms shared with you</h3>
+        <p class="mt-1 text-sm text-gray-500">Ask an administrator or form designer to share forms with you.</p>
+        {% else %}
         <h3 class="mt-2 text-sm font-medium text-gray-900">No forms</h3>
         <p class="mt-1 text-sm text-gray-500">Get started by creating a new form.</p>
         <div class="mt-6">
@@ -78,10 +112,11 @@
                 New Form
             </a>
         </div>
+        {% endif %}
     </div>
 
-    <!-- Forms grid -->
-    <div x-show="!loading && forms.length > 0" x-cloak 
+    <!-- Forms grid (card view) -->
+    <div x-show="!loading && forms.length > 0 && viewMode === 'cards'" x-cloak 
          class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         <template x-for="form in forms" :key="form.id">
             <div class="bg-white rounded-xl border border-gray-200 hover:border-primary-300 hover:shadow-md transition-all">
@@ -89,8 +124,17 @@
                 <div class="p-5 border-b border-gray-100">
                     <div class="flex items-start justify-between">
                         <div class="flex-1 min-w-0">
-                            <h3 class="text-lg font-semibold text-gray-900 truncate" x-text="form.title"></h3>
+                            <a :href="`/forms/${form.id}/edit/`">
+                                <h3 class="text-lg font-semibold text-gray-900 hover:text-primary-600 transition-colors truncate cursor-pointer" 
+                                    x-text="form.title"></h3>
+                            </a>
                             <p class="mt-1 text-sm text-gray-500 line-clamp-2" x-text="form.description || 'No description'"></p>
+                            <div class="mt-2 flex items-center gap-1 text-xs text-gray-500">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
+                                </svg>
+                                <span x-text="form.owner?.username || 'Unknown'"></span>
+                            </div>
                         </div>
                         
                         <!-- Dropdown menu -->
@@ -102,19 +146,35 @@
                             </button>
                             <div x-show="open" x-cloak @click.away="open = false"
                                  class="absolute right-0 mt-1 w-48 bg-white rounded-lg shadow-lg border border-gray-200 py-1 z-10">
+                                <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin' || form.user_permission === 'edit'">
                                 <a :href="`/forms/${form.id}/edit/`" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
                                     Edit
                                 </a>
+                                </template>
                                 <a :href="`/forms/${form.id}/preview/`" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
                                     Preview
                                 </a>
+                                <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin' || form.user_permission === 'edit'">
                                 <a :href="`/forms/${form.id}/responses/`" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
                                     Responses
                                 </a>
+                                </template>
+                                <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin' || form.user_permission === 'edit'">
                                 <a :href="`/forms/${form.id}/analytics/`" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
                                     Analytics
                                 </a>
+                                </template>
+                                <template x-if="form.status === 'published'">
+                                    <a :href="`/f/${form.slug}/`" target="_blank" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
+                                        Public Link
+                                    </a>
+                                </template>
+                                <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin'">
+                                    <div>
                                 <hr class="my-1">
+                                        <button @click="openShareModal(form); open = false" class="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
+                                            Share
+                                        </button>
                                 <button @click="duplicateForm(form.id); open = false" class="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
                                     Duplicate
                                 </button>
@@ -122,6 +182,8 @@
                                 <button @click="deleteForm(form.id); open = false" class="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50">
                                     Delete
                                 </button>
+                                    </div>
+                                </template>
                             </div>
                         </div>
                     </div>
@@ -160,18 +222,36 @@
                 <!-- Card footer -->
                 <div class="px-5 py-3 bg-gray-50 rounded-b-xl flex items-center justify-between gap-3">
                     <div class="flex items-center gap-3">
+                        <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin' || form.user_permission === 'edit'">
                         <a :href="`/forms/${form.id}/edit/`" 
                            class="text-sm font-medium text-primary-600 hover:text-primary-700">
                             Edit
                         </a>
+                        </template>
+                        <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin' || form.user_permission === 'edit'">
                         <a :href="`/forms/${form.id}/responses/`" 
                            class="text-sm font-medium text-gray-600 hover:text-gray-700">
                             Responses
                         </a>
+                        </template>
+                        <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin' || form.user_permission === 'edit'">
                         <a :href="`/forms/${form.id}/analytics/`" 
                            class="text-sm font-medium text-gray-600 hover:text-gray-700">
                             Analytics
                         </a>
+                        </template>
+                        <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin'">
+                            <button @click="openShareModal(form)"
+                                    class="text-sm font-medium text-gray-600 hover:text-gray-700">
+                                Share
+                            </button>
+                        </template>
+                        <template x-if="form.user_permission === 'view'">
+                            <a :href="`/forms/${form.id}/preview/`" 
+                               class="text-sm font-medium text-primary-600 hover:text-primary-700">
+                                View
+                            </a>
+                        </template>
                     </div>
                     <template x-if="form.status === 'published'">
                         <a :href="`/f/${form.slug}/`" target="_blank"
@@ -212,6 +292,263 @@
             </button>
         </nav>
     </div>
+    
+    <!-- Forms table view -->
+    <div x-show="!loading && forms.length > 0 && viewMode === 'table'" x-cloak class="bg-white rounded-xl border border-gray-200 shadow-sm">
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-gray-200">
+                <thead class="bg-gray-50">
+                    <tr>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                            Form
+                        </th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                            Owner
+                        </th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                            Status
+                        </th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                            Mode
+                        </th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                            Responses
+                        </th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                            Updated
+                        </th>
+                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
+                            Actions
+                        </th>
+                    </tr>
+                </thead>
+                <tbody class="bg-white divide-y divide-gray-200 relative">
+                    <template x-for="form in forms" :key="form.id">
+                        <tr class="hover:bg-gray-50">
+                            <td class="px-6 py-4">
+                                <div>
+                                    <a :href="`/forms/${form.id}/edit/`" 
+                                       class="text-sm font-medium text-gray-900 hover:text-primary-600 transition-colors" 
+                                       x-text="form.title"></a>
+                                    <div class="text-sm text-gray-500 line-clamp-1" x-text="form.description || 'No description'"></div>
+                                </div>
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap">
+                                <div class="flex items-center gap-2">
+                                    <div class="flex-shrink-0 h-8 w-8 bg-primary-100 rounded-full flex items-center justify-center">
+                                        <span class="text-xs font-medium text-primary-700" x-text="(form.owner?.username || 'U').charAt(0).toUpperCase()"></span>
+                                    </div>
+                                    <span class="text-sm text-gray-900" x-text="form.owner?.username || 'Unknown'"></span>
+                                </div>
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap">
+                                <span class="inline-flex px-2 py-1 text-xs font-semibold rounded-full"
+                                      :class="{
+                                          'bg-gray-100 text-gray-800': form.status === 'draft',
+                                          'bg-green-100 text-green-800': form.status === 'published',
+                                          'bg-yellow-100 text-yellow-800': form.status === 'archived'
+                                      }"
+                                      x-text="form.status_display || form.status"></span>
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap">
+                                <span class="inline-flex px-2 py-1 text-xs rounded-full bg-gray-100 text-gray-800"
+                                      x-text="form.mode_display || form.mode"></span>
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900" x-text="form.response_count || 0"></td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500" x-text="formatDate(form.updated_at)"></td>
+                            <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium relative">
+                                <div class="flex items-center justify-end gap-3">
+                                    <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin' || form.user_permission === 'edit'">
+                                        <a :href="`/forms/${form.id}/edit/`" class="text-primary-600 hover:text-primary-900">
+                                            Edit
+                                        </a>
+                                    </template>
+                                    <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin' || form.user_permission === 'edit'">
+                                        <a :href="`/forms/${form.id}/responses/`" class="text-gray-600 hover:text-gray-900">
+                                            Responses
+                                        </a>
+                                    </template>
+                                    <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin'">
+                                        <button @click="openShareModal(form)" class="text-gray-600 hover:text-gray-900">
+                                            Share
+                                        </button>
+                                    </template>
+                                    <template x-if="form.user_permission === 'view'">
+                                        <a :href="`/forms/${form.id}/preview/`" class="text-primary-600 hover:text-primary-900">
+                                            View
+                                        </a>
+                                    </template>
+                                    
+                                    <!-- Dropdown menu -->
+                                    <div x-data="{ open: false }" class="relative">
+                                        <button @click="open = !open" class="text-gray-400 hover:text-gray-600">
+                                            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
+                                                <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z"/>
+                                            </svg>
+                                        </button>
+                                        
+                                        <div x-show="open" x-cloak @click.away="open = false"
+                                             class="absolute right-0 top-full mt-1 w-48 bg-white rounded-lg shadow-lg border border-gray-200 py-1 z-50">
+                                            <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin' || form.user_permission === 'edit'">
+                                                <a :href="`/forms/${form.id}/edit/`" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
+                                                    Edit
+                                                </a>
+                                            </template>
+                                            <a :href="`/forms/${form.id}/preview/`" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
+                                                Preview
+                                            </a>
+                                            <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin' || form.user_permission === 'edit'">
+                                                <a :href="`/forms/${form.id}/responses/`" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
+                                                    Responses
+                                                </a>
+                                            </template>
+                                            <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin' || form.user_permission === 'edit'">
+                                                <a :href="`/forms/${form.id}/analytics/`" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
+                                                    Analytics
+                                                </a>
+                                            </template>
+                                            <template x-if="form.status === 'published'">
+                                                <a :href="`/f/${form.slug}/`" target="_blank" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
+                                                    Public Link
+                                                </a>
+                                            </template>
+                                            <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin'">
+                                                <div>
+                                                    <hr class="my-1">
+                                                    <button @click="openShareModal(form); open = false" class="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
+                                                        Share
+                                                    </button>
+                                                    <button @click="duplicateForm(form.id); open = false" class="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
+                                                        Duplicate
+                                                    </button>
+                                                    <hr class="my-1">
+                                                    <button @click="deleteForm(form.id); open = false" class="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50">
+                                                        Delete
+                                                    </button>
+                                                </div>
+                                            </template>
+                                        </div>
+                                    </div>
+                                </div>
+                            </td>
+                        </tr>
+                    </template>
+                </tbody>
+            </table>
+        </div>
+    </div>
+    
+    <!-- Share Modal -->
+    <div x-show="shareModalOpen" x-cloak
+         class="fixed inset-0 z-50 overflow-y-auto"
+         @keydown.escape="shareModalOpen = false">
+        <div class="flex min-h-full items-center justify-center p-4">
+            <div class="fixed inset-0 bg-gray-500 bg-opacity-75" @click="shareModalOpen = false"></div>
+            
+            <div class="relative bg-white rounded-xl shadow-xl max-w-lg w-full p-6">
+                <div class="flex items-center justify-between mb-4">
+                    <h2 class="text-lg font-semibold text-gray-900">Share Form</h2>
+                    <button @click="shareModalOpen = false" class="text-gray-400 hover:text-gray-600">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                        </svg>
+                    </button>
+                </div>
+                
+                <template x-if="selectedForm">
+                    <div>
+                        <p class="text-sm text-gray-600 mb-4">Share "<span x-text="selectedForm.title" class="font-medium"></span>" with other users</p>
+                        
+                        <!-- Add user form -->
+                        <div class="mb-4 p-4 bg-gray-50 rounded-lg">
+                            <div class="flex gap-2">
+                                <div class="flex-1 relative" x-data="{ showDropdown: false }">
+                                    <input type="text" 
+                                           x-model="newShareEmail"
+                                           @input.debounce.300ms="searchUsers()"
+                                           @focus="showDropdown = true; searchUsers()"
+                                           @keydown.escape="showDropdown = false"
+                                           @keydown.enter.prevent="userResults.length > 0 ? selectUser(userResults[0]) : addShare()"
+                                           @keydown.arrow-down.prevent="$el.nextElementSibling?.querySelector('button')?.focus()"
+                                           placeholder="Search by name, email, or username"
+                                           class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500">
+                                    
+                                    <!-- User search dropdown -->
+                                    <div x-show="showDropdown && (userResults.length > 0 || searchingUsers)"
+                                         x-cloak
+                                         @click.away="showDropdown = false"
+                                         class="absolute z-50 w-full mt-1 bg-white border border-gray-300 rounded-lg shadow-lg max-h-64 overflow-y-auto">
+                                        <template x-if="searchingUsers">
+                                            <div class="p-3 text-sm text-gray-500 text-center">Searching...</div>
+                                        </template>
+                                        <template x-if="!searchingUsers && userResults.length === 0">
+                                            <div class="p-3 text-sm text-gray-500 text-center">No users found</div>
+                                        </template>
+                                        <template x-for="user in userResults" :key="user.id">
+                                            <button @click="selectUser(user); showDropdown = false"
+                                                    type="button"
+                                                    class="w-full text-left px-3 py-2 hover:bg-gray-100 focus:bg-gray-100 focus:outline-none">
+                                                <div class="flex items-center gap-2">
+                                                    <div class="flex-1">
+                                                        <p class="text-sm font-medium text-gray-900" x-text="user.first_name && user.last_name ? `${user.first_name} ${user.last_name}` : user.username"></p>
+                                                        <p class="text-xs text-gray-500" x-text="user.email"></p>
+                                                    </div>
+                                                    <span class="text-xs px-2 py-1 rounded-full bg-gray-100 text-gray-600" x-text="user.role"></span>
+                                                </div>
+                                            </button>
+                                        </template>
+                                    </div>
+                                </div>
+                                <select x-model="newSharePermission"
+                                        class="px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500">
+                                    <option value="view">View</option>
+                                    <option value="edit">Edit</option>
+                                </select>
+                                <button @click="addShare()"
+                                        class="px-4 py-2 text-sm font-medium text-white bg-primary-600 rounded-lg hover:bg-primary-700">
+                                    Add
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <!-- Shared users list -->
+                        <div class="space-y-2 max-h-64 overflow-y-auto">
+                            <template x-if="shares.length === 0">
+                                <p class="text-sm text-gray-500 text-center py-4">No users have access yet</p>
+                            </template>
+                            <template x-for="share in shares" :key="share.id">
+                                <div class="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                                    <div class="flex-1">
+                                        <p class="text-sm font-medium text-gray-900" x-text="share.user.username"></p>
+                                        <p class="text-xs text-gray-500" x-text="share.user.email"></p>
+                                    </div>
+                                    <div class="flex items-center gap-2">
+                                        <span class="text-xs px-2 py-1 rounded-full"
+                                              :class="share.permission === 'edit' ? 'bg-primary-100 text-primary-700' : 'bg-gray-200 text-gray-700'"
+                                              x-text="share.permission === 'edit' ? 'Can Edit' : 'View Only'">
+                                        </span>
+                                        <button @click="removeShare(share.id)"
+                                                class="p-1 text-gray-400 hover:text-red-600 rounded">
+                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                                            </svg>
+                                        </button>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+                        
+                        <div class="mt-6 flex justify-end">
+                            <button @click="shareModalOpen = false"
+                                    class="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200">
+                                Close
+                            </button>
+                        </div>
+                    </div>
+                </template>
+            </div>
+        </div>
+    </div>
 </div>
 {% endblock %}
 
@@ -227,6 +564,19 @@ function formsList() {
         currentPage: 1,
         totalPages: 1,
         totalCount: 0,
+        viewMode: localStorage.getItem('formsViewMode') || 'cards',
+        shareModalOpen: false,
+        selectedForm: null,
+        shares: [],
+        newShareEmail: '',
+        newSharePermission: 'view',
+        userResults: [],
+        searchingUsers: false,
+        selectedUserId: null,
+        
+        saveViewPreference() {
+            localStorage.setItem('formsViewMode', this.viewMode);
+        },
         
         async loadForms(page = 1) {
             this.loading = true;
@@ -279,6 +629,114 @@ function formsList() {
                 day: 'numeric',
                 year: date.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined
             });
+        },
+        
+        async openShareModal(form) {
+            this.selectedForm = form;
+            this.shareModalOpen = true;
+            this.newShareEmail = '';
+            this.newSharePermission = 'view';
+            this.userResults = [];
+            this.selectedUserId = null;
+            await this.loadShares();
+        },
+        
+        async searchUsers() {
+            const query = this.newShareEmail.trim();
+            
+            if (query.length < 2) {
+                this.userResults = [];
+                return;
+            }
+            
+            this.searchingUsers = true;
+            
+            try {
+                const response = await api(`users/?search=${encodeURIComponent(query)}`);
+                // Filter out current user and already shared users
+                this.userResults = response.data.results.filter(user => {
+                    return user.id !== {{ request.user.id }} && 
+                           !this.shares.some(share => share.user.id === user.id);
+                });
+            } catch (error) {
+                console.error('Search error:', error);
+                this.userResults = [];
+            } finally {
+                this.searchingUsers = false;
+            }
+        },
+        
+        selectUser(user) {
+            this.selectedUserId = user.id;
+            this.newShareEmail = user.email;
+            this.userResults = [];
+        },
+        
+        async loadShares() {
+            if (!this.selectedForm) return;
+            
+            try {
+                const response = await api(`forms/${this.selectedForm.id}/shares/`);
+                this.shares = response.data;
+            } catch (error) {
+                showToast(error.message, 'error');
+            }
+        },
+        
+        async addShare() {
+            if (!this.newShareEmail || !this.selectedForm) return;
+            
+            try {
+                let userId = this.selectedUserId;
+                
+                // If no user selected from dropdown, try to find by email
+                if (!userId) {
+                    const usersResponse = await api(`users/?search=${encodeURIComponent(this.newShareEmail)}`);
+                    if (!usersResponse.data.results || usersResponse.data.results.length === 0) {
+                        showToast('User not found with that email', 'error');
+                        return;
+                    }
+                    
+                    // Find exact email match (search might return partial matches)
+                    const user = usersResponse.data.results.find(u => u.email === this.newShareEmail);
+                    if (!user) {
+                        showToast('User not found with that email', 'error');
+                        return;
+                    }
+                    userId = user.id;
+                }
+                
+                await api(`forms/${this.selectedForm.id}/shares/`, {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        user: userId,
+                        permission: this.newSharePermission
+                    })
+                });
+                
+                showToast('Form shared successfully', 'success');
+                this.newShareEmail = '';
+                this.newSharePermission = 'view';
+                this.selectedUserId = null;
+                this.userResults = [];
+                await this.loadShares();
+            } catch (error) {
+                showToast(error.message, 'error');
+            }
+        },
+        
+        async removeShare(shareId) {
+            if (!confirm('Remove this user\'s access?')) return;
+            
+            try {
+                await api(`forms/${this.selectedForm.id}/shares/${shareId}/`, {
+                    method: 'DELETE'
+                });
+                showToast('Access removed', 'success');
+                await this.loadShares();
+            } catch (error) {
+                showToast(error.message, 'error');
+            }
         }
     };
 }

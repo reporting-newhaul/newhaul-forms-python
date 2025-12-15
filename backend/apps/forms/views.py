@@ -1,6 +1,11 @@
 # =============================================================================
 # Form Builder - Form Views
 # Created: 2025-12-07
+# Updated: 2025-12-15
+# Changes: 
+# - Added BuilderMediaUploadView for image/video uploads in form builder with image resizing
+# - Added deadlock retry logic to reorder endpoints with select_for_update() and exponential backoff
+# - Fixed race condition in _create_version using select_for_update, Max aggregation, and retry logic
 # Description: API views for forms, sections, questions, shares, versions
 # =============================================================================
 """
@@ -12,14 +17,23 @@ Provides ViewSets for:
 - Question management with reordering
 - Form sharing
 - Version history (undo/redo)
+- Media uploads for content blocks with automatic image resizing
 """
 
+import os
+import uuid
+import hashlib
+from io import BytesIO
+from PIL import Image
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.views import APIView
+from rest_framework.parsers import MultiPartParser, FormParser
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.filters import SearchFilter, OrderingFilter
 
@@ -56,7 +70,19 @@ class FormViewSet(SuccessResponseMixin, OrderingMixin, viewsets.ModelViewSet):
         GET    /api/forms/{id}/export/  - Export form definition
     """
     
-    permission_classes = [IsAuthenticated, IsDesigner]
+    permission_classes = [IsAuthenticated]
+    
+    def get_permissions(self):
+        """
+        Viewers can only list and retrieve (read-only).
+        Designers and Admins can create, update, delete.
+        """
+        if self.action in ['list', 'retrieve']:
+            # Viewers, Designers, and Admins can view
+            return [IsAuthenticated()]
+        else:
+            # Only Designers and Admins can modify
+            return [IsAuthenticated(), IsDesigner()]
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     filterset_fields = ['status', 'mode', 'access_type']
     search_fields = ['title', 'description']
@@ -67,16 +93,21 @@ class FormViewSet(SuccessResponseMixin, OrderingMixin, viewsets.ModelViewSet):
         """
         Return forms owned by user or shared with user.
         
-        @return: QuerySet of accessible forms.
+        @return: QuerySet of accessible forms with response count.
         """
+        from django.db.models import Count
+        
         user = self.request.user
         
         if user.role == 'admin':
-            return Form.objects.all()
+            queryset = Form.objects.all()
+        else:
+            queryset = Form.objects.filter(
+                Q(owner=user) | Q(shares__user=user)
+            ).distinct()
         
-        return Form.objects.filter(
-            Q(owner=user) | Q(shares__user=user)
-        ).distinct()
+        # Add response count annotation
+        return queryset.annotate(response_count=Count('responses'))
     
     def get_serializer_class(self):
         """Return appropriate serializer based on action."""
@@ -400,13 +431,16 @@ function closeFormDrawer() {{ document.getElementById('form-drawer').style.displ
             }
         })
 
-    @action(detail=True, methods=['get'], permission_classes=[], authentication_classes=[])
+    @action(detail=True, methods=['get'], permission_classes=[])
     def public(self, request, pk=None):
         """
         Get public form data for respondents.
         
-        This endpoint is unauthenticated and returns form structure
-        for public/published forms only.
+        This endpoint processes authentication but doesn't require it by default.
+        Enforces access_type restrictions:
+        - public: Anyone can access (no auth required)
+        - internal: Only authenticated users
+        - restricted: Only specific users (in allowed responders list)
         """
         try:
             form = Form.objects.get(pk=pk, status=FormStatus.PUBLISHED)
@@ -423,31 +457,96 @@ function closeFormDrawer() {{ document.getElementById('form-drawer').style.displ
                 status=status.HTTP_403_FORBIDDEN
             )
         
+        # Enforce access_type restrictions
+        if form.access_type == 'internal':
+            # Internal: Require authentication
+            if not request.user.is_authenticated:
+                return Response(
+                    {'success': False, 'error': {'code': 'authentication_required', 'message': 'This form requires you to be logged in.'}},
+                    status=status.HTTP_401_UNAUTHORIZED
+                )
+        
+        elif form.access_type == 'restricted':
+            # Restricted: Check if user is in allowed responders list
+            if not request.user.is_authenticated:
+                return Response(
+                    {'success': False, 'error': {'code': 'authentication_required', 'message': 'This form requires you to be logged in.'}},
+                    status=status.HTTP_401_UNAUTHORIZED
+                )
+            
+            # Check if user is in allowed responders (permission='respond')
+            has_respond_access = FormShare.objects.filter(
+                form=form,
+                user=request.user,
+                permission='respond'
+            ).exists()
+            
+            # Also allow form owner and admins
+            is_owner_or_admin = (
+                form.owner == request.user or 
+                request.user.is_staff or 
+                request.user.is_superuser
+            )
+            
+            if not (has_respond_access or is_owner_or_admin):
+                return Response(
+                    {'success': False, 'error': {'code': 'access_denied', 'message': 'You do not have permission to access this form.'}},
+                    status=status.HTTP_403_FORBIDDEN
+                )
+        
         serializer = FormDetailSerializer(form)
         return self.success_response(data=serializer.data)
     
     def _create_version(self, form, user, description=''):
         """
-        Create a version snapshot of the form.
+        Create a version snapshot of the form with race condition handling.
         
         @param form: Form instance.
         @param user: User creating the version.
         @param description: Version description.
         """
-        # Get next version number
-        last_version = form.versions.order_by('-version_number').first()
-        version_number = (last_version.version_number + 1) if last_version else 1
+        from django.db import IntegrityError
+        from django.db.models import Max
+        import time
         
-        # Create snapshot
-        snapshot = FormDetailSerializer(form).data
-        
-        FormVersion.objects.create(
-            form=form,
-            version_number=version_number,
-            snapshot=snapshot,
-            created_by=user,
-            description=description
-        )
+        # Retry up to 3 times if we hit a duplicate version number
+        max_retries = 3
+        for attempt in range(max_retries):
+            try:
+                with transaction.atomic():
+                    # Lock all versions for this form to get accurate max
+                    # This prevents race conditions when multiple saves happen simultaneously
+                    form.versions.select_for_update().exists()
+                    
+                    # Get next version number using aggregation (more reliable)
+                    max_version = form.versions.aggregate(Max('version_number'))['version_number__max']
+                    version_number = (max_version + 1) if max_version is not None else 1
+                    
+                    # Create snapshot
+                    snapshot = FormDetailSerializer(form).data
+                    
+                    FormVersion.objects.create(
+                        form=form,
+                        version_number=version_number,
+                        snapshot=snapshot,
+                        created_by=user,
+                        description=description
+                    )
+                    
+                return  # Success, exit function
+                
+            except IntegrityError as e:
+                if attempt < max_retries - 1 and 'Duplicate entry' in str(e):
+                    # Another request created the same version number, retry
+                    time.sleep(0.05 * (2 ** attempt))  # 50ms, 100ms, 200ms
+                    continue
+                else:
+                    # Out of retries or different error - just log and continue
+                    # Don't fail the whole save just because version creation failed
+                    import logging
+                    logger = logging.getLogger(__name__)
+                    logger.warning(f"Failed to create version for form {form.id}: {e}")
+                    return
 
 
 class FormSectionViewSet(SuccessResponseMixin, OrderingMixin, viewsets.ModelViewSet):
@@ -536,18 +635,49 @@ class FormSectionViewSet(SuccessResponseMixin, OrderingMixin, viewsets.ModelView
     
     @action(detail=False, methods=['post'])
     def reorder(self, request, form_pk=None):
-        """Reorder sections within a form."""
+        """Reorder sections within a form with deadlock retry."""
         serializer = SectionReorderSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         
         section_ids = serializer.validated_data['section_ids']
         
-        with transaction.atomic():
-            for index, section_id in enumerate(section_ids):
-                FormSection.objects.filter(
-                    id=section_id,
-                    form_id=form_pk
-                ).update(order_index=index)
+        # Retry logic for deadlock handling
+        max_retries = 3
+        for attempt in range(max_retries):
+            try:
+                with transaction.atomic():
+                    # Lock rows in a consistent order (by ID) to prevent deadlocks
+                    FormSection.objects.filter(
+                        id__in=section_ids,
+                        form_id=form_pk
+                    ).select_for_update().order_by('id').exists()
+                    
+                    # Batch update - more efficient than looping
+                    # First, set all to high temporary values
+                    for index, section_id in enumerate(section_ids):
+                        FormSection.objects.filter(
+                            id=section_id,
+                            form_id=form_pk
+                        ).update(order_index=10000 + index)
+                    
+                    # Then, set to final values
+                    for index, section_id in enumerate(section_ids):
+                        FormSection.objects.filter(
+                            id=section_id,
+                            form_id=form_pk
+                        ).update(order_index=index)
+                
+                return self.success_response(message='Sections reordered successfully.')
+                
+            except Exception as e:
+                if attempt < max_retries - 1 and 'Deadlock' in str(e):
+                    # Wait briefly before retrying (exponential backoff)
+                    import time
+                    time.sleep(0.1 * (2 ** attempt))
+                    continue
+                else:
+                    # Re-raise if not a deadlock or out of retries
+                    raise
         
         return self.success_response(message='Sections reordered successfully.')
 
@@ -648,19 +778,50 @@ class QuestionViewSet(SuccessResponseMixin, OrderingMixin, viewsets.ModelViewSet
         return self.no_content_response()
     
     @action(detail=False, methods=['post'])
-    def reorder(self, request, section_pk=None):
-        """Reorder questions within a section."""
+    def reorder(self, request, form_pk=None, section_pk=None):
+        """Reorder questions within a section with deadlock retry."""
         serializer = QuestionReorderSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         
         question_ids = serializer.validated_data['question_ids']
         
-        with transaction.atomic():
-            for index, question_id in enumerate(question_ids):
-                Question.objects.filter(
-                    id=question_id,
-                    section_id=section_pk
-                ).update(order_index=index)
+        # Retry logic for deadlock handling
+        max_retries = 3
+        for attempt in range(max_retries):
+            try:
+                with transaction.atomic():
+                    # Lock rows in a consistent order (by ID) to prevent deadlocks
+                    Question.objects.filter(
+                        id__in=question_ids,
+                        section_id=section_pk
+                    ).select_for_update().order_by('id').exists()
+                    
+                    # Batch update - more efficient than looping
+                    # First, set all to high temporary values
+                    for index, question_id in enumerate(question_ids):
+                        Question.objects.filter(
+                            id=question_id,
+                            section_id=section_pk
+                        ).update(order_index=10000 + index)
+                    
+                    # Then, set to final values
+                    for index, question_id in enumerate(question_ids):
+                        Question.objects.filter(
+                            id=question_id,
+                            section_id=section_pk
+                        ).update(order_index=index)
+                
+                return self.success_response(message='Questions reordered successfully.')
+                
+            except Exception as e:
+                if attempt < max_retries - 1 and 'Deadlock' in str(e):
+                    # Wait briefly before retrying (exponential backoff)
+                    import time
+                    time.sleep(0.1 * (2 ** attempt))
+                    continue
+                else:
+                    # Re-raise if not a deadlock or out of retries
+                    raise
         
         return self.success_response(message='Questions reordered successfully.')
 
@@ -831,3 +992,156 @@ class FormVersionViewSet(SuccessResponseMixin, viewsets.ReadOnlyModelViewSet):
             data=FormDetailSerializer(form).data,
             message=f'Form restored to version {version.version_number}.'
         )
+
+
+class BuilderMediaUploadView(APIView):
+    """
+    Upload endpoint for builder media (images, videos).
+    
+    Used by the form builder for content block media uploads.
+    Does not require a form slug since it's for building forms, not responses.
+    Automatically resizes images to optimize storage and performance.
+    """
+    
+    permission_classes = [IsAuthenticated, IsDesigner]
+    parser_classes = [MultiPartParser, FormParser]
+    
+    def _resize_image(self, image_file, max_dimension=1200):
+        """
+        Resize an image to fit within max_dimension while maintaining aspect ratio.
+        
+        Args:
+            image_file: The uploaded file
+            max_dimension: Maximum width or height in pixels
+            
+        Returns:
+            BytesIO object containing the resized image
+        """
+        try:
+            # Open image
+            img = Image.open(image_file)
+            
+            # Convert RGBA to RGB if necessary (for JPEG compatibility)
+            if img.mode in ('RGBA', 'LA', 'P'):
+                # Create a white background
+                background = Image.new('RGB', img.size, (255, 255, 255))
+                if img.mode == 'P':
+                    img = img.convert('RGBA')
+                background.paste(img, mask=img.split()[-1] if img.mode == 'RGBA' else None)
+                img = background
+            
+            # Get original dimensions
+            width, height = img.size
+            
+            # Calculate new dimensions maintaining aspect ratio
+            if width > max_dimension or height > max_dimension:
+                if width > height:
+                    new_width = max_dimension
+                    new_height = int((max_dimension / width) * height)
+                else:
+                    new_height = max_dimension
+                    new_width = int((max_dimension / height) * width)
+                
+                # Resize with high-quality resampling
+                img = img.resize((new_width, new_height), Image.Resampling.LANCZOS)
+            
+            # Save to BytesIO
+            output = BytesIO()
+            # Use JPEG for better compression, quality 85 is a good balance
+            img.save(output, format='JPEG', quality=85, optimize=True)
+            output.seek(0)
+            
+            return output, 'jpg'
+            
+        except Exception as e:
+            # If resizing fails, return original
+            image_file.seek(0)
+            return image_file, image_file.name.rsplit('.', 1)[-1].lower()
+    
+    def post(self, request):
+        """Upload an image or video file with automatic resizing for images."""
+        file = request.FILES.get('file')
+        media_type = request.data.get('type', 'image')  # 'image' or 'video'
+        
+        if not file:
+            return Response(
+                {'success': False, 'message': 'No file provided'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        # Validate file type
+        ext = file.name.rsplit('.', 1)[-1].lower() if '.' in file.name else ''
+        
+        if media_type == 'image':
+            allowed_extensions = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg']
+            max_size = 5 * 1024 * 1024  # 5MB
+        elif media_type == 'video':
+            allowed_extensions = ['mp4', 'webm', 'ogg', 'mov', 'avi']
+            max_size = 50 * 1024 * 1024  # 50MB
+        else:
+            return Response(
+                {'success': False, 'message': 'Invalid media type'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        if ext not in allowed_extensions:
+            return Response(
+                {'success': False, 'message': f'File type .{ext} is not allowed. Allowed: {", ".join(allowed_extensions)}'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        if file.size > max_size:
+            return Response(
+                {'success': False, 'message': f'File size exceeds maximum of {max_size // (1024 * 1024)}MB'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        # Generate unique filename
+        file_uuid = uuid.uuid4()
+        
+        # Create upload directory
+        upload_dir = os.path.join(settings.MEDIA_ROOT, 'builder', media_type)
+        os.makedirs(upload_dir, exist_ok=True)
+        
+        # Process image (resize) or save video directly
+        if media_type == 'image' and ext not in ['svg', 'gif']:  # Don't resize SVG or GIF
+            processed_file, final_ext = self._resize_image(file, max_dimension=1200)
+            stored_filename = f"{file_uuid}.{final_ext}"
+        else:
+            processed_file = file
+            stored_filename = f"{file_uuid}.{ext}"
+        
+        # Save file
+        file_path = os.path.join('builder', media_type, stored_filename)
+        full_path = os.path.join(settings.MEDIA_ROOT, file_path)
+        
+        md5 = hashlib.md5()
+        final_size = 0
+        
+        with open(full_path, 'wb') as dest:
+            if hasattr(processed_file, 'chunks'):
+                # Django UploadedFile
+                for chunk in processed_file.chunks():
+                    md5.update(chunk)
+                    dest.write(chunk)
+                    final_size += len(chunk)
+            else:
+                # BytesIO from resize
+                content = processed_file.read()
+                md5.update(content)
+                dest.write(content)
+                final_size = len(content)
+        
+        # Return file URL
+        file_url = f"{settings.MEDIA_URL}{file_path}".replace('\\', '/')
+        
+        return Response({
+            'success': True,
+            'message': f'{media_type.capitalize()} uploaded successfully',
+            'data': {
+                'url': file_url,
+                'filename': file.name,
+                'size': final_size,
+                'checksum': md5.hexdigest()
+            }
+        }, status=status.HTTP_201_CREATED)

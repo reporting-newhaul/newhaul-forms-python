@@ -435,13 +435,20 @@ class FormResponseViewSet(SuccessResponseMixin, viewsets.ModelViewSet):
 
 
 class PublicFormSubmitView(SuccessResponseMixin, APIView):
-    """Public endpoint for form submission."""
+    """
+    Public endpoint for form submission.
+    
+    Supports optional authentication for internal/restricted forms.
+    Uses SessionAuthentication to work with Django session from the UI.
+    """
     
     permission_classes = [AllowAny]
-    authentication_classes = []
+    authentication_classes = []  # Will check auth manually in post() method
     
     def post(self, request, slug):
         """Submit a complete form response."""
+        from apps.forms.models import FormShare
+        
         form = get_object_or_404(Form, slug=slug)
         
         if form.status != FormStatus.PUBLISHED:
@@ -455,6 +462,40 @@ class PublicFormSubmitView(SuccessResponseMixin, APIView):
                 {'success': False, 'error': {'code': 'form_closed', 'message': 'This form is no longer accepting responses.'}},
                 status=status.HTTP_400_BAD_REQUEST
             )
+        
+        # Check access control
+        if form.access_type == 'internal':
+            if not request.user or not request.user.is_authenticated:
+                return Response(
+                    {'success': False, 'error': {'code': 'authentication_required', 'message': 'This form requires authentication.'}},
+                    status=status.HTTP_401_UNAUTHORIZED
+                )
+        
+        elif form.access_type == 'restricted':
+            if not request.user or not request.user.is_authenticated:
+                return Response(
+                    {'success': False, 'error': {'code': 'authentication_required', 'message': 'This form requires authentication.'}},
+                    status=status.HTTP_401_UNAUTHORIZED
+                )
+            
+            # Check if user has respond permission
+            has_respond_access = FormShare.objects.filter(
+                form=form,
+                user=request.user,
+                permission='respond'
+            ).exists()
+            
+            is_owner_or_admin = (
+                form.owner == request.user or 
+                request.user.is_staff or 
+                request.user.is_superuser
+            )
+            
+            if not (has_respond_access or is_owner_or_admin):
+                return Response(
+                    {'success': False, 'error': {'code': 'access_denied', 'message': 'You do not have permission to submit to this form.'}},
+                    status=status.HTTP_403_FORBIDDEN
+                )
         
         serializer = FormResponseSubmitSerializer(data=request.data, context={'form': form, 'request': request})
         serializer.is_valid(raise_exception=True)

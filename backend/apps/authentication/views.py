@@ -1,6 +1,7 @@
 # =============================================================================
 # Form Builder - Authentication Views
-# Created: 2025-12-07
+# Updated: 2025-12-08
+# Changes: Added registration settings check
 # Description: API views for authentication endpoints
 # =============================================================================
 """
@@ -204,6 +205,7 @@ class RegisterView(SuccessResponseMixin, APIView):
     User registration endpoint.
     
     Creates a new user account with responder role.
+    Requires public registration to be enabled in system settings.
     
     Endpoint: POST /api/auth/register/
     """
@@ -219,6 +221,7 @@ class RegisterView(SuccessResponseMixin, APIView):
                 description='Registration successful'
             ),
             400: OpenApiResponse(description='Validation error'),
+            403: OpenApiResponse(description='Registration disabled'),
         },
         description='Register a new user account'
     )
@@ -229,6 +232,21 @@ class RegisterView(SuccessResponseMixin, APIView):
         @param request: The incoming request.
         @return: Response with created user data.
         """
+        # Check if public registration is enabled
+        from apps.settings.models import SystemSettings
+        
+        if not SystemSettings.is_public_registration_enabled():
+            return Response(
+                {
+                    'success': False,
+                    'error': {
+                        'code': 'registration_disabled',
+                        'message': 'Public registration is currently disabled. Please contact an administrator.'
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
         serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         

@@ -1,6 +1,7 @@
 <!-- =============================================================================
      Form Builder - Login Page
-     Created: 2025-12-07
+     Updated: 2025-12-08
+     Changes: Hide registration link when registration is disabled
      Description: User login page with JWT token storage
 ============================================================================= -->
 <!DOCTYPE html>
@@ -9,6 +10,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token }}">
+    <meta name="next-url" content="{{ next|default:'/' }}">
     <title>Login - Form Builder</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
@@ -27,12 +29,14 @@
             <h2 class="mt-6 text-center text-3xl font-bold tracking-tight text-gray-900">
                 Sign in to Form Builder
             </h2>
+            {% if registration_enabled %}
             <p class="mt-2 text-center text-sm text-gray-600">
                 Or
                 <a href="{% url 'register' %}" class="font-medium text-blue-600 hover:text-blue-500">
                     create a new account
                 </a>
             </p>
+            {% endif %}
         </div>
 
         <div class="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
@@ -141,11 +145,15 @@
                         }
                         
                         // Store tokens
-                        localStorage.setItem('access_token', data.data.access_token);
-                        localStorage.setItem('refresh_token', data.data.refresh_token);
+                        // Store tokens in sessionStorage (clears on browser close)
+                        sessionStorage.setItem('access_token', data.data.access_token);
+                        sessionStorage.setItem('refresh_token', data.data.refresh_token);
                         
-                        // Redirect to forms list
-                        window.location.href = '/forms/';
+                        // Get the "next" URL from meta tag, default to root "/"
+                        const nextUrl = document.querySelector('meta[name="next-url"]')?.content || '/';
+                        
+                        // Redirect to the intended page or dashboard
+                        window.location.href = nextUrl;
                     } catch (err) {
                         this.error = err.message;
                     } finally {

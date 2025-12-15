@@ -1,7 +1,7 @@
 # =============================================================================
 # Form Builder - Forms URLs
-# Updated: 2025-12-07
-# Description: URL patterns for forms, sections, questions, shares, versions, rules, webhooks, workflow
+# Updated: 2025-12-15
+# Description: URL patterns for forms, sections, questions, shares, versions, rules, webhooks, workflow, media uploads
 # =============================================================================
 """
 URL patterns for form management endpoints.
@@ -18,6 +18,7 @@ Routes:
     /api/sections/{id}/                      - Section detail
     /api/sections/{id}/questions/            - Question management
     /api/questions/{id}/                     - Question detail
+    /api/upload/                             - Builder media uploads
 """
 
 from django.urls import path, include
@@ -30,6 +31,7 @@ from .views import (
     QuestionViewSet,
     FormShareViewSet,
     FormVersionViewSet,
+    BuilderMediaUploadView,
 )
 from apps.logic.views import LogicRuleViewSet
 from apps.webhooks.views import WebhookViewSet
@@ -67,4 +69,7 @@ urlpatterns = [
     path('forms/<int:form_pk>/workflow/steps/', ApprovalStepViewSet.as_view({'get': 'list', 'post': 'create'}), name='workflow-steps'),
     path('forms/<int:form_pk>/workflow/steps/<int:pk>/', ApprovalStepViewSet.as_view({'get': 'retrieve', 'put': 'update', 'patch': 'partial_update', 'delete': 'destroy'}), name='workflow-step-detail'),
     path('forms/<int:form_pk>/workflow/steps/reorder/', ApprovalStepViewSet.as_view({'post': 'reorder'}), name='workflow-steps-reorder'),
+    
+    # Builder media uploads
+    path('upload/', BuilderMediaUploadView.as_view(), name='builder-media-upload'),
 ]

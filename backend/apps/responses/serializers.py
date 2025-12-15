@@ -1,6 +1,10 @@
 # =============================================================================
 # Form Builder - Response Serializers
 # Created: 2025-12-07
+# Updated: 2025-12-15
+# Changes: 
+# - Removed URL validation as QuestionType.URL doesn't exist in model
+# - Added matrix validation: required matrix questions validate all rows are answered (2025-12-15)
 # Description: Serializers for form responses, answers, and file uploads
 # =============================================================================
 """
@@ -201,19 +205,29 @@ class FormResponseSubmitSerializer(serializers.Serializer):
             if not re.match(phone_pattern, value):
                 return f"'{question.label}' must be a valid phone number"
         
-        # URL validation
-        if q_type == QuestionType.URL and value:
-            import re
-            url_pattern = r'^https?://[^\s]+$'
-            if not re.match(url_pattern, value):
-                return f"'{question.label}' must be a valid URL"
-        
         # Text length validation
         if q_type in [QuestionType.TEXT_SHORT, QuestionType.TEXT_LONG] and value:
             if 'min_length' in config and len(value) < config['min_length']:
                 return f"'{question.label}' must be at least {config['min_length']} characters"
             if 'max_length' in config and len(value) > config['max_length']:
                 return f"'{question.label}' must be at most {config['max_length']} characters"
+        
+        # Matrix validation - ensure all rows are answered if required
+        if q_type == QuestionType.MATRIX and question.required and value:
+            try:
+                import json
+                matrix_answer = json.loads(value)
+                rows = config.get('rows', [])
+                
+                if rows and isinstance(matrix_answer, dict):
+                    # Check that all rows have been answered
+                    answered_rows = len(matrix_answer)
+                    total_rows = len(rows)
+                    
+                    if answered_rows < total_rows:
+                        return f"'{question.label}' requires all {total_rows} rows to be answered ({answered_rows} of {total_rows} completed)"
+            except (json.JSONDecodeError, TypeError):
+                return f"'{question.label}' has invalid matrix data"
         
         return None
     

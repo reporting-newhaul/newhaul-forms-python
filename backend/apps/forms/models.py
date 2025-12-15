@@ -1,7 +1,12 @@
 # =============================================================================
 # Form Builder - Form Models
 # Created: 2025-12-07
+# Updated: 2025-12-15
 # Description: Models for forms, sections, questions, options, shares, versions
+# Changes: 
+# - Made QuestionOption.label field optional (blank=True) for image_choice
+# - Changed QuestionOption.image_url from URLField to CharField to accept relative paths
+# - Made QuestionOption.image_url nullable (null=True) for non-image_choice questions
 # =============================================================================
 """
 Form models for the Form Builder application.
@@ -376,17 +381,20 @@ class QuestionOption(OrderedModel):
     )
     label = models.CharField(
         max_length=255,
-        help_text='Display label'
+        blank=True,
+        default='',
+        help_text='Display label (optional for image_choice)'
     )
     value = models.CharField(
         max_length=255,
         help_text='Stored value'
     )
-    image_url = models.URLField(
+    image_url = models.CharField(
         max_length=500,
         blank=True,
         null=True,
-        help_text='Image URL (for image_choice questions)'
+        default='',
+        help_text='Image URL or path (for image_choice questions) - accepts full URLs or relative paths'
     )
     
     class Meta:
@@ -414,6 +422,7 @@ class FormShare(TimeStampedModel):
     class Permission(models.TextChoices):
         VIEW = 'view', 'View Only'
         EDIT = 'edit', 'Can Edit'
+        RESPOND = 'respond', 'Can Respond'
     
     form = models.ForeignKey(
         Form,

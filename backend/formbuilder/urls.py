@@ -1,8 +1,8 @@
 # =============================================================================
 # Form Builder - Main URL Configuration
-# Updated: 2025-12-07
+# Updated: 2025-12-08
 # Description: Root URL patterns for the application
-# Changes: Added UI routes for form builder interface
+# Changes: Added settings and user management routes
 # =============================================================================
 """
 URL configuration for Form Builder project.
@@ -34,6 +34,7 @@ urlpatterns = [
     # UI Routes (Form Builder Interface)
     path('', include('apps.forms.ui_urls')),
     path('', include('apps.authentication.ui_urls')),
+    path('', include('apps.settings.ui_urls')),
     
     # Admin
     path('admin/', admin.site.urls),
@@ -49,6 +50,7 @@ urlpatterns = [
     # API Endpoints
     path('api/auth/', include('apps.authentication.urls')),
     path('api/users/', include('apps.users.urls')),
+    path('api/settings/', include('apps.settings.urls')),
     path('api/', include('apps.forms.urls')),
     path('api/', include('apps.responses.urls')),
     path('api/', include('apps.datasources.urls')),

@@ -1,0 +1,38 @@
+<!-- =============================================================================
+     Form Builder - Access Denied Page
+     Created: 2025-12-14
+     Description: Displayed when a user doesn't have permission to access a form
+============================================================================= -->
+<!DOCTYPE html>
+<html lang="en" class="h-full bg-gray-50">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ form.title }} - Access Denied</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="h-full flex items-center justify-center">
+    <div class="text-center px-4 max-w-md">
+        <div class="inline-flex items-center justify-center w-16 h-16 rounded-full bg-red-100 mb-6">
+            <svg class="w-8 h-8 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" 
+                      d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+            </svg>
+        </div>
+        
+        <h1 class="text-2xl font-bold text-gray-900 mb-2">Access Denied</h1>
+        <p class="text-gray-600 mb-4">{{ message }}</p>
+        
+        <div class="text-sm text-gray-500 space-y-2">
+            <p>This form has restricted access.</p>
+            <p>If you need access, please contact the form owner.</p>
+        </div>
+        
+        <div class="mt-6">
+            <a href="/" class="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-primary-600 hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500">
+                Return to Dashboard
+            </a>
+        </div>
+    </div>
+</body>
+</html>

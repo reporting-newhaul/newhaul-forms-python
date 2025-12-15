@@ -1,8 +1,12 @@
 # =============================================================================
 # Form Builder - UI Views
-# Updated: 2025-12-08
+# Updated: 2025-12-14
 # Description: Django views for rendering form builder UI templates
-# Changes: Added proper dashboard view with overview statistics
+# Changes: 
+# - Added role-based access control for Viewers and Responders
+# - Implemented access_type enforcement (public/internal/restricted) for form submissions
+# - Added authentication requirement for internal forms
+# - Added responder whitelist checking for restricted forms
 # =============================================================================
 """
 UI views for the form builder interface.
@@ -34,9 +38,21 @@ def form_list(request):
     """
     Display list of forms owned by or shared with the current user.
     
+    - Admins: See all forms
+    - Designers: See own forms + shared forms
+    - Viewers: See only shared forms (read-only)
+    - Responders: Redirected (they use public links)
+    
     @param request: The HTTP request object.
-    @return: Rendered forms list template.
+    @return: Rendered forms list template or redirect.
     """
+    from django.contrib import messages
+    
+    # Responders don't have a forms list (they use public links)
+    if request.user.role == 'responder':
+        messages.info(request, 'To complete forms, use the public form links provided to you.')
+        return redirect('dashboard')
+    
     return render(request, 'forms/list.html')
 
 
@@ -45,9 +61,19 @@ def form_create(request):
     """
     Create a new form - renders the builder with no form ID.
     
+    Only accessible to Admins and Designers. Viewers and Responders
+    are redirected to dashboard with an error message.
+    
     @param request: The HTTP request object.
-    @return: Rendered form builder template for new form.
+    @return: Rendered form builder template for new form or redirect.
     """
+    from django.contrib import messages
+    
+    # Only admins and designers can create forms
+    if request.user.role not in ['admin', 'designer']:
+        messages.error(request, 'Only Admins and Designers can create forms.')
+        return redirect('dashboard')
+    
     return render(request, 'forms/builder.html', {
         'form_id': 'null'
     })
@@ -58,18 +84,30 @@ def form_edit(request, form_id):
     """
     Edit an existing form.
     
+    Only accessible to Admins and Designers (form owner or shared with edit permission).
+    Viewers and Responders are redirected with an error message.
+    
     @param request: The HTTP request object.
     @param form_id: The ID of the form to edit.
-    @return: Rendered form builder template.
+    @return: Rendered form builder template or redirect.
     """
+    from django.contrib import messages
+    
     # Verify form exists and user has access
     form = get_object_or_404(Form, id=form_id)
     
-    # Check ownership or share access
-    if form.owner != request.user:
-        # Check if shared with user
-        if not form.shares.filter(user=request.user).exists():
-            return redirect('form-list')
+    # Viewers and Responders cannot edit forms
+    if request.user.role in ['viewer', 'responder']:
+        messages.error(request, 'You do not have permission to edit forms. Viewers have read-only access.')
+        return redirect('dashboard')
+    
+    # Check ownership or share access for designers
+    if form.owner != request.user and request.user.role != 'admin':
+        # Check if shared with user with edit permission
+        share = form.shares.filter(user=request.user, permission='edit').first()
+        if not share:
+            messages.error(request, 'You do not have edit access to this form.')
+            return redirect('forms-list')
     
     return render(request, 'forms/builder.html', {
         'form_id': form_id
@@ -97,15 +135,57 @@ def public_form(request, slug):
     """
     Public form view for respondents.
     
+    Enforces access control based on form's access_type:
+    - public: Anyone can access
+    - internal: Only authenticated users
+    - restricted: Only specific users (in allowed responders list)
+    
     @param request: The HTTP request object.
     @param slug: The form's unique slug.
-    @return: Rendered public form template.
+    @return: Rendered public form template or access denied page.
     """
+    from django.contrib import messages
+    from django.urls import reverse
+    
     form = get_object_or_404(Form, slug=slug, status='published')
     
     # Check if form is accepting responses
     if not form.is_accepting_responses:
         return render(request, 'forms/closed.html', {'form': form})
+    
+    # Check access based on access_type
+    if form.access_type == 'internal':
+        # Internal: Require authentication
+        if not request.user.is_authenticated:
+            messages.warning(request, 'This form requires you to be logged in.')
+            return redirect(f"{reverse('login')}?next={request.path}")
+    
+    elif form.access_type == 'restricted':
+        # Restricted: Check if user is in allowed responders list
+        if not request.user.is_authenticated:
+            messages.warning(request, 'This form requires you to be logged in.')
+            return redirect(f"{reverse('login')}?next={request.path}")
+        
+        # Check if user is in allowed responders (permission='respond')
+        from .models import FormShare
+        has_respond_access = FormShare.objects.filter(
+            form=form,
+            user=request.user,
+            permission='respond'
+        ).exists()
+        
+        # Also allow form owner and admins
+        is_owner_or_admin = (
+            form.owner == request.user or 
+            request.user.is_staff or 
+            request.user.is_superuser
+        )
+        
+        if not (has_respond_access or is_owner_or_admin):
+            return render(request, 'forms/access_denied.html', {
+                'form': form,
+                'message': 'You do not have permission to access this form. Please contact the form owner if you believe this is an error.'
+            })
     
     return render(request, 'forms/public.html', {
         'form_id': form.id,
@@ -118,15 +198,36 @@ def response_list(request, form_id):
     """
     Display list of responses for a form.
     
+    Accessible to Admins, form Designers (owner or shared with edit), and Viewers (shared).
+    Responders cannot access response lists.
+    
     @param request: The HTTP request object.
     @param form_id: The ID of the form.
-    @return: Rendered responses list template.
+    @return: Rendered responses list template or redirect.
     """
+    from django.contrib import messages
+    
+    # Responders cannot access response lists
+    if request.user.role == 'responder':
+        messages.error(request, 'You do not have permission to view responses.')
+        return redirect('dashboard')
+    
     form = get_object_or_404(Form, id=form_id)
     
-    # Check ownership
-    if form.owner != request.user and request.user.role != 'admin':
-        return redirect('forms-list')
+    # Check access: Admin, owner, or shared with user
+    has_access = False
+    
+    if request.user.role == 'admin':
+        has_access = True
+    elif form.owner == request.user:
+        has_access = True
+    else:
+        # Viewers and designers with shared access can view responses
+        has_access = form.shares.filter(user=request.user).exists()
+    
+    if not has_access:
+        messages.error(request, 'You do not have access to responses for this form.')
+        return redirect('dashboard')
     
     return render(request, 'responses/list.html', {
         'form_id': form_id,
@@ -139,16 +240,37 @@ def response_detail(request, form_id, response_id):
     """
     Display a single response with all answers.
     
+    Accessible to Admins, form Designers (owner or shared), and Viewers (shared).
+    Responders cannot access response details.
+    
     @param request: The HTTP request object.
     @param form_id: The ID of the form.
     @param response_id: The ID of the response.
-    @return: Rendered response detail template.
+    @return: Rendered response detail template or redirect.
     """
+    from django.contrib import messages
+    
+    # Responders cannot access response details
+    if request.user.role == 'responder':
+        messages.error(request, 'You do not have permission to view responses.')
+        return redirect('dashboard')
+    
     form = get_object_or_404(Form, id=form_id)
     
-    # Check ownership
-    if form.owner != request.user and request.user.role != 'admin':
-        return redirect('forms-list')
+    # Check access: Admin, owner, or shared with user
+    has_access = False
+    
+    if request.user.role == 'admin':
+        has_access = True
+    elif form.owner == request.user:
+        has_access = True
+    else:
+        # Viewers and designers with shared access can view responses
+        has_access = form.shares.filter(user=request.user).exists()
+    
+    if not has_access:
+        messages.error(request, 'You do not have access to responses for this form.')
+        return redirect('dashboard')
     
     return render(request, 'responses/detail.html', {
         'form_id': form_id,
@@ -162,9 +284,19 @@ def analytics_overview(request):
     """
     Display analytics overview for all forms.
     
+    Only accessible to Admins and Designers (own forms).
+    Viewers and Responders are redirected with an error message.
+    
     @param request: The HTTP request object.
-    @return: Rendered analytics overview template.
+    @return: Rendered analytics overview template or redirect.
     """
+    from django.contrib import messages
+    
+    # Viewers and Responders cannot access analytics
+    if request.user.role in ['viewer', 'responder']:
+        messages.error(request, 'Analytics access is not available for your role.')
+        return redirect('dashboard')
+    
     return render(request, 'analytics/overview.html')
 
 
@@ -173,15 +305,36 @@ def analytics_dashboard(request, form_id):
     """
     Display analytics dashboard for a specific form.
     
+    Accessible to Admins and form Designers (owner or shared with edit).
+    Viewers and Responders are redirected with an error message.
+    
     @param request: The HTTP request object.
     @param form_id: The ID of the form.
-    @return: Rendered analytics dashboard template.
+    @return: Rendered analytics dashboard template or redirect.
     """
+    from django.contrib import messages
+    
+    # Viewers and Responders cannot access analytics
+    if request.user.role in ['viewer', 'responder']:
+        messages.error(request, 'Analytics access is not available for your role.')
+        return redirect('dashboard')
+    
     form = get_object_or_404(Form, id=form_id)
     
-    # Check ownership
-    if form.owner != request.user and request.user.role != 'admin':
-        return redirect('forms-list')
+    # Check access: Admin or owner or shared with edit permission
+    has_access = False
+    
+    if request.user.role == 'admin':
+        has_access = True
+    elif form.owner == request.user:
+        has_access = True
+    else:
+        # Only designers with edit permission can access analytics
+        has_access = form.shares.filter(user=request.user, permission='edit').exists()
+    
+    if not has_access:
+        messages.error(request, 'You do not have access to analytics for this form.')
+        return redirect('dashboard')
     
     return render(request, 'responses/analytics.html', {
         'form_id': form_id,

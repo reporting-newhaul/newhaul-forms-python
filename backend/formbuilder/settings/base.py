@@ -1,6 +1,9 @@
 # =============================================================================
 # Form Builder - Base Settings
-# Created: 2025-12-07
+# Updated: 2025-12-08
+# Changes: 
+# - Added settings app for system configuration
+# - Configured session to expire on browser close
 # Description: Common settings shared across all environments
 # =============================================================================
 """
@@ -51,6 +54,7 @@ INSTALLED_APPS = [
     'apps.webhooks',
     'apps.analytics',
     'apps.approvals',
+    'apps.settings',
 ]
 
 MIDDLEWARE = [
@@ -180,6 +184,22 @@ ALLOWED_FILE_EXTENSIONS = config(
 # =============================================================================
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# =============================================================================
+# Session Configuration
+# =============================================================================
+
+# Make session expire when browser closes (not persist for 2 weeks)
+SESSION_EXPIRE_AT_BROWSER_CLOSE = True
+
+# Optional: Set session cookie age (how long session data stays on server)
+# Even with SESSION_EXPIRE_AT_BROWSER_CLOSE, this is the max server-side lifetime
+SESSION_COOKIE_AGE = 86400  # 24 hours
+
+# Session cookie settings for security
+SESSION_COOKIE_HTTPONLY = True  # Prevent JavaScript access
+SESSION_COOKIE_SECURE = config('SESSION_COOKIE_SECURE', default=False, cast=bool)  # True in production with HTTPS
+SESSION_COOKIE_SAMESITE = 'Lax'  # CSRF protection
 
 # =============================================================================
 # Django REST Framework

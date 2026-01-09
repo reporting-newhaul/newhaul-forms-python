@@ -1,7 +1,8 @@
 # =============================================================================
 # Form Builder - Email Service
-# Updated: 2025-12-07
+# Updated: 2025-12-29
 # Description: Abstract email provider interface with SMTP support
+# Changes: Added CC and BCC support for proper email recipient handling
 # =============================================================================
 """
 Email service abstraction layer.
@@ -60,6 +61,8 @@ class EmailService:
         html_body: Optional[str] = None,
         from_email: Optional[str] = None,
         reply_to: Optional[List[str]] = None,
+        cc: Optional[List[str]] = None,
+        bcc: Optional[List[str]] = None,
         attachments: Optional[List[tuple]] = None,
         fail_silently: bool = False
     ) -> bool:
@@ -73,6 +76,8 @@ class EmailService:
             html_body: Optional HTML body
             from_email: Sender email (defaults to DEFAULT_FROM_EMAIL)
             reply_to: Optional reply-to addresses
+            cc: Optional CC addresses
+            bcc: Optional BCC addresses
             attachments: List of (filename, content, mimetype) tuples
             fail_silently: Whether to suppress exceptions
             
@@ -80,12 +85,19 @@ class EmailService:
             True if email was sent successfully
         """
         try:
+            # Normalize recipient lists
+            to_list = to if isinstance(to, list) else [to]
+            cc_list = cc if cc else []
+            bcc_list = bcc if bcc else []
+            
             if html_body:
                 msg = EmailMultiAlternatives(
                     subject=subject,
                     body=body,
                     from_email=from_email or self.default_from,
-                    to=to if isinstance(to, list) else [to],
+                    to=to_list,
+                    cc=cc_list,
+                    bcc=bcc_list,
                     reply_to=reply_to
                 )
                 msg.attach_alternative(html_body, 'text/html')
@@ -96,15 +108,19 @@ class EmailService:
                 
                 msg.send(fail_silently=fail_silently)
             else:
-                send_mail(
+                # For plain text emails, use EmailMultiAlternatives to support CC/BCC
+                msg = EmailMultiAlternatives(
                     subject=subject,
-                    message=body,
+                    body=body,
                     from_email=from_email or self.default_from,
-                    recipient_list=to if isinstance(to, list) else [to],
-                    fail_silently=fail_silently
+                    to=to_list,
+                    cc=cc_list,
+                    bcc=bcc_list,
+                    reply_to=reply_to
                 )
+                msg.send(fail_silently=fail_silently)
             
-            logger.info(f"Email sent to {to}: {subject}")
+            logger.info(f"Email sent to {to}, cc={cc_list}, bcc={bcc_list}: {subject}")
             return True
             
         except Exception as e:

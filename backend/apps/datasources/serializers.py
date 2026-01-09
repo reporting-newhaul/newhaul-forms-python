@@ -1,114 +1,104 @@
 # =============================================================================
 # Form Builder - DataSource Serializers
-# Updated: 2025-12-07
-# Description: Serializers for data source CRUD and option fetching
+# Created: 2025-12-07
+# Updated: 2025-12-24
+# Changes:
+# - Added has_parent_column to ListSerializer for cascading dropdown support
+# - Updated for new model structure (display_name, connection, etc.)
+# - Removed owner field (access control via is_public/allowed_users now)
+# - Added connection info for database types
+# Description: Serializers for designer data source access
 # =============================================================================
 """
-DataSource serializers for API endpoints.
+DataSource serializers for designer API endpoints.
+
+These serializers provide read access to datasources for designers.
+Admin CRUD uses separate serializers in admin_serializers.py.
 """
 
 from rest_framework import serializers
 from .models import DataSource, DataSourceLog, DataSourceType, AuthType
 
 
+class DataSourceListSerializer(serializers.ModelSerializer):
+    """Lightweight serializer for listing datasources (designer view)."""
+    
+    type_display = serializers.CharField(source='get_type_display', read_only=True)
+    connection_name = serializers.CharField(source='connection.name', read_only=True, allow_null=True)
+    has_parent_column = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = DataSource
+        fields = [
+            'id', 'name', 'display_name', 'display_description',
+            'type', 'type_display',
+            'connection_name', 'db_table',
+            'has_parent_column',  # For cascading dropdown support
+            'is_active', 'preview_count',
+            'created_at'
+        ]
+    
+    def get_has_parent_column(self, obj):
+        """Check if this datasource supports cascading."""
+        return bool(obj.parent_column)
+
+
 class DataSourceSerializer(serializers.ModelSerializer):
-    """Full serializer for data source details."""
+    """
+    Full serializer for datasource details (designer view).
+    
+    Excludes sensitive fields like auth_config passwords.
+    """
     
     type_display = serializers.CharField(source='get_type_display', read_only=True)
     auth_type_display = serializers.CharField(source='get_auth_type_display', read_only=True)
     is_cache_valid = serializers.BooleanField(read_only=True)
+    connection_name = serializers.CharField(source='connection.name', read_only=True, allow_null=True)
+    has_parent_column = serializers.SerializerMethodField()
     
     class Meta:
         model = DataSource
         fields = [
-            'id', 'name', 'description', 'type', 'type_display',
+            'id', 'name', 'display_name', 'display_description',
+            'type', 'type_display',
             'is_active', 'created_at', 'updated_at',
-            # Database fields
-            'db_table', 'db_query', 'value_column', 'label_column',
-            'parent_column', 'order_column',
-            # API fields
-            'api_url', 'api_method', 'api_headers', 'api_body',
-            'auth_type', 'auth_type_display', 'auth_config',
+            # Database info (no connection details)
+            'connection_name', 'db_table',
+            'value_column', 'label_column',
+            'parent_column', 'has_parent_column',
+            # API fields (no auth secrets)
+            'api_url', 'api_method', 'auth_type', 'auth_type_display',
             'response_path', 'value_path', 'label_path',
             # Caching
-            'cache_ttl', 'last_cached', 'is_cache_valid'
+            'cache_ttl', 'last_cached', 'is_cache_valid',
+            'preview_count'
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at', 'last_cached']
+        # Note: auth_config is intentionally excluded for security
     
-    def validate(self, data):
-        """Validate based on data source type."""
-        ds_type = data.get('type', self.instance.type if self.instance else DataSourceType.DATABASE)
-        
-        if ds_type == DataSourceType.DATABASE:
-            # Either db_table or db_query must be provided
-            if not data.get('db_table') and not data.get('db_query'):
-                raise serializers.ValidationError({
-                    'db_table': 'Either db_table or db_query must be provided for database sources'
-                })
-            # value_column and label_column required
-            if not data.get('value_column'):
-                raise serializers.ValidationError({
-                    'value_column': 'value_column is required for database sources'
-                })
-            if not data.get('label_column'):
-                raise serializers.ValidationError({
-                    'label_column': 'label_column is required for database sources'
-                })
-        
-        elif ds_type == DataSourceType.API:
-            if not data.get('api_url'):
-                raise serializers.ValidationError({
-                    'api_url': 'api_url is required for API sources'
-                })
-        
-        return data
-
-
-class DataSourceCreateSerializer(serializers.ModelSerializer):
-    """Serializer for creating/updating data sources."""
-    
-    class Meta:
-        model = DataSource
-        fields = [
-            'name', 'description', 'type', 'is_active',
-            # Database fields
-            'db_table', 'db_query', 'value_column', 'label_column',
-            'parent_column', 'order_column',
-            # API fields
-            'api_url', 'api_method', 'api_headers', 'api_body',
-            'auth_type', 'auth_config',
-            'response_path', 'value_path', 'label_path',
-            # Caching
-            'cache_ttl'
-        ]
-
-
-class DataSourceListSerializer(serializers.ModelSerializer):
-    """Lightweight serializer for listing data sources."""
-    
-    type_display = serializers.CharField(source='get_type_display', read_only=True)
-    
-    class Meta:
-        model = DataSource
-        fields = ['id', 'name', 'description', 'type', 'type_display', 'is_active', 'created_at']
+    def get_has_parent_column(self, obj):
+        """Check if this datasource supports cascading."""
+        return bool(obj.parent_column)
 
 
 class DataSourceLogSerializer(serializers.ModelSerializer):
-    """Serializer for data source logs."""
+    """Serializer for datasource fetch logs."""
     
     class Meta:
         model = DataSourceLog
-        fields = ['id', 'success', 'duration_ms', 'record_count', 'error_message', 'created_at']
+        fields = [
+            'id', 'success', 'duration_ms', 'record_count',
+            'error_message', 'parent_value', 'created_at'
+        ]
+
+
+class DataSourceOptionSerializer(serializers.Serializer):
+    """Serializer for datasource options response."""
+    
+    value = serializers.CharField()
+    label = serializers.CharField()
 
 
 class DataSourceTestSerializer(serializers.Serializer):
     """Serializer for test connection request."""
     
     parent_value = serializers.CharField(required=False, allow_blank=True)
-
-
-class DataSourceOptionSerializer(serializers.Serializer):
-    """Serializer for data source options response."""
-    
-    value = serializers.CharField()
-    label = serializers.CharField()

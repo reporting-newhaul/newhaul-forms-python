@@ -1,7 +1,17 @@
 # =============================================================================
 # Form Builder - Response Views
-# Updated: 2025-12-08
-# Changes: Fixed analytics endpoint to return submitted_count, fixed dropoff structure
+# Updated: 2026-01-08
+# Changes:
+# - Enhanced webhook payload with field names and labels for readability (2026-01-08)
+# - Added database action execution for form submissions (2026-01-08)
+# - Fixed field name slugification to match form builder logic (2026-01-08)
+# - Added resend-notification endpoint to resend a notification from logs (2025-12-29)
+# - Added finalize endpoint to trigger notifications after file uploads (2025-12-29)
+# - Moved notification/webhook processing to finalize for forms with file uploads
+# - Added answer content search via 'search' query param (2025-12-28)
+# - Added advanced filtering: date range (date_from/date_to) and respondent search (2025-12-28)
+# - Added PDF export endpoint for individual responses (2025-12-23)
+# - Fixed analytics endpoint to return submitted_count, fixed dropoff structure
 # =============================================================================
 """
 Response management API views.
@@ -16,11 +26,15 @@ Provides ViewSets for:
 import csv
 import hashlib
 import json
+import logging
 import os
+import re
 import uuid
 from io import BytesIO, StringIO
 from datetime import timedelta
 from collections import Counter
+
+logger = logging.getLogger(__name__)
 
 from django.conf import settings
 from django.shortcuts import get_object_or_404
@@ -33,6 +47,7 @@ from rest_framework.views import APIView
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
+from rest_framework.authentication import SessionAuthentication
 from rest_framework.parsers import MultiPartParser, FormParser
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.filters import SearchFilter, OrderingFilter
@@ -49,6 +64,191 @@ from .serializers import (
     FormResponseEditSerializer,
     FileUploadSerializer,
 )
+
+# Database Actions imports
+from apps.database_actions.models import FormDatabaseAction, DatabaseActionLog
+from apps.datasources.connection_manager import get_connection_manager
+import time
+
+
+def execute_database_actions(form, form_response):
+    """
+    Execute all assigned database actions for a form submission.
+    
+    @param form: Form instance.
+    @param form_response: FormResponse instance with submission data.
+    """
+    # Get all active database actions for this form
+    assignments = FormDatabaseAction.objects.filter(
+        form=form,
+        is_active=True,
+        database_action__is_active=True
+    ).select_related('database_action', 'database_action__datasource').order_by('execution_order')
+    
+    if not assignments.exists():
+        return
+    
+    # Prepare form data from answers
+    form_data = {}
+    for answer in form_response.answers.all():
+        if answer.question:
+            # Use the same field_name logic as in the form builder (proper slugification)
+            # Remove all non-alphanumeric chars (except underscore), then trim leading/trailing underscores
+            if answer.question.label:
+                field_name = answer.question.label.lower()
+                field_name = re.sub(r'[^a-z0-9]+', '_', field_name)
+                field_name = field_name.strip('_')
+            else:
+                field_name = f"field_{answer.question.id}"
+            
+            form_data[field_name] = answer.value
+    
+    # Execute each action
+    for assignment in assignments:
+        action = assignment.database_action
+        start_time = time.time()
+        
+        try:
+            # Check if datasource exists
+            if not action.datasource:
+                DatabaseActionLog.objects.create(
+                    form_database_action=assignment,
+                    form_response=form_response,
+                    status='failed',
+                    error_message="No database connection configured",
+                    execution_time_ms=int((time.time() - start_time) * 1000),
+                    original_data=form_data
+                )
+                continue
+            
+            # Prepare data mapping
+            mapped_data = {}
+            if assignment.field_mappings:
+                for mapping in assignment.field_mappings:
+                    db_column = mapping.get('db_column')
+                    form_field = mapping.get('form_field')
+                    if form_field in form_data:
+                        mapped_data[db_column] = form_data[form_field]
+            
+            # Prepare WHERE clause data
+            where_data = {}
+            if action.operation_type in ['UPDATE', 'UPSERT'] and assignment.where_conditions:
+                for condition in assignment.where_conditions:
+                    column = condition.get('column')
+                    operator = condition.get('operator', '=')
+                    form_field = condition.get('field')
+                    if form_field in form_data:
+                        where_data[column] = {
+                            'value': form_data[form_field],
+                            'operator': operator
+                        }
+            
+            # Build SQL query
+            if action.operation_type == 'INSERT':
+                if not mapped_data:
+                    DatabaseActionLog.objects.create(
+                        form_database_action=assignment,
+                        form_response=form_response,
+                        status='failed',
+                        error_message="No data to insert",
+                        execution_time_ms=int((time.time() - start_time) * 1000),
+                        original_data=form_data
+                    )
+                    continue
+                
+                columns = ', '.join(mapped_data.keys())
+                placeholders = ', '.join(['%s'] * len(mapped_data))
+                sql = f"INSERT INTO {action.target_table} ({columns}) VALUES ({placeholders})"
+                params = list(mapped_data.values())
+                
+            elif action.operation_type == 'UPDATE':
+                if not mapped_data:
+                    DatabaseActionLog.objects.create(
+                        form_database_action=assignment,
+                        form_response=form_response,
+                        status='failed',
+                        error_message="No data to update",
+                        execution_time_ms=int((time.time() - start_time) * 1000),
+                        original_data=form_data
+                    )
+                    continue
+                
+                if not where_data:
+                    DatabaseActionLog.objects.create(
+                        form_database_action=assignment,
+                        form_response=form_response,
+                        status='failed',
+                        error_message="WHERE conditions required for UPDATE but none provided",
+                        execution_time_ms=int((time.time() - start_time) * 1000),
+                        original_data=form_data
+                    )
+                    continue
+                
+                set_clause = ', '.join([f"{col} = %s" for col in mapped_data.keys()])
+                where_clause = ' AND '.join([f"{col} {data['operator']} %s" for col, data in where_data.items()])
+                sql = f"UPDATE {action.target_table} SET {set_clause} WHERE {where_clause}"
+                params = list(mapped_data.values()) + [data['value'] for data in where_data.values()]
+            
+            else:
+                DatabaseActionLog.objects.create(
+                    form_database_action=assignment,
+                    form_response=form_response,
+                    status='failed',
+                    error_message=f"Operation type '{action.operation_type}' not yet implemented",
+                    execution_time_ms=int((time.time() - start_time) * 1000),
+                    original_data=form_data
+                )
+                continue
+            
+            # Execute query
+            try:
+                manager = get_connection_manager(action.datasource)
+                
+                with manager.get_connection() as connection:
+                    cursor = connection.cursor()
+                    cursor.execute(sql, params)
+                    rows_affected = cursor.rowcount
+                    connection.commit()
+                    cursor.close()
+                    
+                    # Log success
+                    DatabaseActionLog.objects.create(
+                        form_database_action=assignment,
+                        form_response=form_response,
+                        status='success',
+                        sql_generated=sql,
+                        rows_affected=rows_affected,
+                        execution_time_ms=int((time.time() - start_time) * 1000),
+                        original_data=form_data,
+                        transformed_data=mapped_data
+                    )
+                
+            except Exception as db_error:
+                import traceback
+                DatabaseActionLog.objects.create(
+                    form_database_action=assignment,
+                    form_response=form_response,
+                    status='failed',
+                    sql_generated=sql,
+                    error_message=str(db_error),
+                    error_details=traceback.format_exc(),
+                    execution_time_ms=int((time.time() - start_time) * 1000),
+                    original_data=form_data,
+                    transformed_data=mapped_data
+                )
+        
+        except Exception as e:
+            import traceback
+            logger.error(f"Database action execution error: {e}")
+            DatabaseActionLog.objects.create(
+                form_database_action=assignment,
+                form_response=form_response,
+                status='failed',
+                error_message=str(e),
+                error_details=traceback.format_exc(),
+                execution_time_ms=int((time.time() - start_time) * 1000),
+                original_data=form_data
+            )
 
 
 class FormResponseViewSet(SuccessResponseMixin, viewsets.ModelViewSet):
@@ -71,13 +271,20 @@ class FormResponseViewSet(SuccessResponseMixin, viewsets.ModelViewSet):
     """
     
     permission_classes = [IsAuthenticated, IsDesigner]
-    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    filter_backends = [DjangoFilterBackend, OrderingFilter]
     filterset_fields = ['status']
-    ordering_fields = ['created_at', 'submitted_at']
+    ordering_fields = ['id', 'created_at', 'submitted_at', 'status', 'respondent__email']
     ordering = ['-submitted_at']
     
     def get_queryset(self):
-        """Return responses for forms owned by the user."""
+        """
+        Return responses for forms owned by the user.
+        
+        Supports additional query parameters:
+        - date_from: Filter responses submitted on or after this date (YYYY-MM-DD)
+        - date_to: Filter responses submitted on or before this date (YYYY-MM-DD)
+        - respondent: Search respondent by email (partial match)
+        """
         user = self.request.user
         form_pk = self.kwargs.get('form_pk')
         
@@ -89,6 +296,101 @@ class FormResponseViewSet(SuccessResponseMixin, viewsets.ModelViewSet):
         # Admin can see all, designers only their forms
         if user.role != 'admin':
             queryset = queryset.filter(form__owner=user)
+        
+        # Date range filtering
+        date_from = self.request.query_params.get('date_from')
+        date_to = self.request.query_params.get('date_to')
+        
+        if date_from:
+            try:
+                from datetime import datetime
+                date_from_parsed = datetime.strptime(date_from, '%Y-%m-%d').date()
+                # Filter by submitted_at or created_at for drafts
+                queryset = queryset.filter(
+                    Q(submitted_at__date__gte=date_from_parsed) |
+                    Q(submitted_at__isnull=True, created_at__date__gte=date_from_parsed)
+                )
+            except ValueError:
+                pass  # Invalid date format, skip filter
+        
+        if date_to:
+            try:
+                from datetime import datetime
+                date_to_parsed = datetime.strptime(date_to, '%Y-%m-%d').date()
+                queryset = queryset.filter(
+                    Q(submitted_at__date__lte=date_to_parsed) |
+                    Q(submitted_at__isnull=True, created_at__date__lte=date_to_parsed)
+                )
+            except ValueError:
+                pass  # Invalid date format, skip filter
+        
+        # Respondent search (email/name partial match, or "anonymous" for null respondent)
+        respondent = self.request.query_params.get('respondent')
+        if respondent:
+            # Check if searching for anonymous users
+            if 'anon' in respondent.lower():
+                queryset = queryset.filter(
+                    Q(respondent__isnull=True) |
+                    Q(respondent__email__icontains=respondent) |
+                    Q(respondent__first_name__icontains=respondent) |
+                    Q(respondent__last_name__icontains=respondent)
+                )
+            else:
+                queryset = queryset.filter(
+                    Q(respondent__email__icontains=respondent) |
+                    Q(respondent__first_name__icontains=respondent) |
+                    Q(respondent__last_name__icontains=respondent)
+                )
+        
+        # Answer content search (searches across all answer values for this form)
+        search = self.request.query_params.get('search')
+        if search:
+            import logging
+            logger = logging.getLogger(__name__)
+            
+            # Get response IDs from the current queryset (already filtered by form and permissions)
+            response_ids_in_scope = list(queryset.values_list('id', flat=True))
+            logger.info(f"[SEARCH DEBUG] search='{search}', form_pk={form_pk}, response_ids_in_scope={response_ids_in_scope}")
+            
+            if response_ids_in_scope:
+                # Search in value field (text answers) and question_label
+                matching_answers = ResponseAnswer.objects.filter(
+                    response_id__in=response_ids_in_scope
+                ).filter(
+                    Q(value__icontains=search) |
+                    Q(question_label__icontains=search)
+                )
+                matching_response_ids = set(matching_answers.values_list('response_id', flat=True))
+                logger.info(f"[SEARCH DEBUG] value/label matches: {matching_response_ids}")
+                
+                # Log all answers for debugging
+                all_answers = ResponseAnswer.objects.filter(response_id__in=response_ids_in_scope)
+                for ans in all_answers[:10]:  # Limit to first 10
+                    logger.info(f"[SEARCH DEBUG] Answer id={ans.id}, response_id={ans.response_id}, value='{ans.value}', values={ans.values}, label='{ans.question_label}'")
+                
+                # Also check JSON 'values' field - iterate and check in Python
+                # This handles checkbox arrays, matrix dicts, etc.
+                answers_with_values = ResponseAnswer.objects.filter(
+                    response_id__in=response_ids_in_scope
+                ).exclude(values=[])
+                
+                search_lower = search.lower()
+                for answer in answers_with_values:
+                    # Convert values to string and check for match
+                    values_str = str(answer.values).lower()
+                    if search_lower in values_str:
+                        matching_response_ids.add(answer.response_id)
+                
+                logger.info(f"[SEARCH DEBUG] final matching_response_ids: {matching_response_ids}")
+                if matching_response_ids:
+                    queryset = queryset.filter(id__in=list(matching_response_ids))
+                    logger.info(f"[SEARCH DEBUG] queryset after filter: count={queryset.count()}, ids={list(queryset.values_list('id', flat=True))}")
+                else:
+                    logger.info(f"[SEARCH DEBUG] No matches found, returning empty queryset")
+                    queryset = queryset.none()
+            else:
+                logger.info(f"[SEARCH DEBUG] No responses in scope for form {form_pk}")
+                queryset = queryset.none()
         
         return queryset
     
@@ -277,6 +579,226 @@ class FormResponseViewSet(SuccessResponseMixin, viewsets.ModelViewSet):
         response['Content-Disposition'] = f'attachment; filename="responses.json"'
         return response
     
+    @action(detail=True, methods=['get'], url_path='export/pdf')
+    def export_pdf(self, request, pk=None, form_pk=None):
+        """
+        Export a single response as PDF.
+        
+        @param request: HTTP request
+        @param pk: Response primary key
+        @param form_pk: Form primary key
+        @return: PDF file response
+        """
+        try:
+            from reportlab.lib import colors
+            from reportlab.lib.pagesizes import letter, A4
+            from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+            from reportlab.lib.units import inch
+            from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image
+            from reportlab.lib.enums import TA_LEFT, TA_CENTER
+        except ImportError:
+            return self.error_response(
+                message='PDF export requires reportlab. Install with: pip install reportlab',
+                status_code=status.HTTP_501_NOT_IMPLEMENTED
+            )
+        
+        form_response = self.get_object()
+        form = form_response.form
+        
+        # Create PDF buffer
+        buffer = BytesIO()
+        doc = SimpleDocTemplate(
+            buffer,
+            pagesize=A4,
+            rightMargin=0.75*inch,
+            leftMargin=0.75*inch,
+            topMargin=0.75*inch,
+            bottomMargin=0.75*inch
+        )
+        
+        # Styles
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle(
+            'Title',
+            parent=styles['Heading1'],
+            fontSize=18,
+            spaceAfter=12,
+            textColor=colors.HexColor('#1e40af')
+        )
+        heading_style = ParagraphStyle(
+            'Heading',
+            parent=styles['Heading2'],
+            fontSize=12,
+            spaceBefore=16,
+            spaceAfter=8,
+            textColor=colors.HexColor('#374151')
+        )
+        normal_style = ParagraphStyle(
+            'Normal',
+            parent=styles['Normal'],
+            fontSize=10,
+            spaceAfter=6
+        )
+        answer_style = ParagraphStyle(
+            'Answer',
+            parent=styles['Normal'],
+            fontSize=10,
+            leftIndent=12,
+            textColor=colors.HexColor('#1f2937'),
+            spaceAfter=12
+        )
+        meta_style = ParagraphStyle(
+            'Meta',
+            parent=styles['Normal'],
+            fontSize=9,
+            textColor=colors.HexColor('#6b7280')
+        )
+        
+        # Build PDF content
+        story = []
+        
+        # Title
+        story.append(Paragraph(form.title, title_style))
+        story.append(Paragraph(f"Response #{form_response.id}", meta_style))
+        story.append(Spacer(1, 0.25*inch))
+        
+        # Response metadata table
+        submitted_at = form_response.submitted_at.strftime('%B %d, %Y at %I:%M %p') if form_response.submitted_at else 'N/A'
+        respondent = form_response.respondent.email if form_response.respondent else 'Anonymous'
+        duration = f"{int(form_response.completion_time)}s" if form_response.completion_time else 'N/A'
+        
+        meta_data = [
+            ['Status:', form_response.status.title()],
+            ['Respondent:', respondent],
+            ['Submitted:', submitted_at],
+            ['Duration:', duration],
+            ['IP Address:', form_response.ip_address or 'N/A'],
+        ]
+        
+        meta_table = Table(meta_data, colWidths=[1.5*inch, 4*inch])
+        meta_table.setStyle(TableStyle([
+            ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
+            ('FONTSIZE', (0, 0), (-1, -1), 9),
+            ('TEXTCOLOR', (0, 0), (0, -1), colors.HexColor('#6b7280')),
+            ('TEXTCOLOR', (1, 0), (1, -1), colors.HexColor('#1f2937')),
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+        ]))
+        story.append(meta_table)
+        story.append(Spacer(1, 0.3*inch))
+        
+        # Answers section
+        story.append(Paragraph("Responses", heading_style))
+        
+        answers = form_response.answers.all().order_by('question_order', 'id')
+        
+        for answer in answers:
+            # Question label
+            q_label = answer.question_label or (answer.question.label if answer.question else 'Deleted Question')
+            q_type = answer.question_type or (answer.question.type if answer.question else 'unknown')
+            
+            # Format answer value based on type
+            if q_type == 'signature' and answer.value:
+                # Skip base64 signature data, just note it exists
+                display_val = "[Signature captured]"
+            elif q_type == 'file_upload':
+                if answer.values:
+                    display_val = ", ".join(str(v) for v in answer.values)
+                elif answer.value:
+                    display_val = answer.value
+                else:
+                    display_val = "[No file uploaded]"
+            elif q_type == 'matrix':
+                # Format matrix as readable list (Row: Selection)
+                try:
+                    # Get matrix data - could be in values (dict) or value (JSON string)
+                    matrix_data = answer.values if answer.values else None
+                    if not matrix_data and answer.value:
+                        # Try parsing from value as JSON string
+                        try:
+                            matrix_data = json.loads(answer.value) if isinstance(answer.value, str) else answer.value
+                        except (json.JSONDecodeError, TypeError):
+                            matrix_data = None
+                    
+                    if matrix_data and isinstance(matrix_data, dict):
+                        lines = []
+                        for row_label, selection in matrix_data.items():
+                            lines.append(f"• {row_label}: {selection}")
+                        display_val = "<br/>".join(lines) if lines else "<i>No answer provided</i>"
+                    elif matrix_data:
+                        display_val = str(matrix_data)
+                    else:
+                        display_val = "<i>No answer provided</i>"
+                except Exception:
+                    display_val = str(answer.values or answer.value or "<i>No answer provided</i>")
+            elif q_type == 'input_table':
+                # Format input table as readable rows
+                try:
+                    # Get table data - could be in values (list) or value (JSON string)
+                    table_data = answer.values if answer.values else None
+                    if not table_data and answer.value:
+                        try:
+                            table_data = json.loads(answer.value) if isinstance(answer.value, str) else answer.value
+                        except (json.JSONDecodeError, TypeError):
+                            table_data = None
+                    
+                    if table_data and isinstance(table_data, list):
+                        rows = []
+                        for idx, row in enumerate(table_data, 1):
+                            if isinstance(row, dict):
+                                # Format each row's columns
+                                cols = [f"{col}: {val}" for col, val in row.items() if val]
+                                if cols:
+                                    rows.append(f"• Row {idx}: {', '.join(cols)}")
+                            elif row:
+                                rows.append(f"• {row}")
+                        display_val = "<br/>".join(rows) if rows else "<i>No answer provided</i>"
+                    elif table_data:
+                        display_val = str(table_data)
+                    else:
+                        display_val = "<i>No answer provided</i>"
+                except Exception:
+                    display_val = str(answer.values or answer.value or "<i>No answer provided</i>")
+            elif q_type == 'checkbox':
+                # Format checkbox as bullet list
+                try:
+                    checkbox_data = answer.values if answer.values else None
+                    if not checkbox_data and answer.value:
+                        try:
+                            checkbox_data = json.loads(answer.value) if isinstance(answer.value, str) else [answer.value]
+                        except (json.JSONDecodeError, TypeError):
+                            checkbox_data = [answer.value] if answer.value else None
+                    
+                    if checkbox_data and isinstance(checkbox_data, list):
+                        display_val = "<br/>".join([f"• {v}" for v in checkbox_data])
+                    elif checkbox_data:
+                        display_val = str(checkbox_data)
+                    else:
+                        display_val = "<i>No selections made</i>"
+                except Exception:
+                    display_val = str(answer.values or answer.value or "<i>No selections made</i>")
+            elif q_type == 'slider':
+                # Format slider with context
+                if answer.value:
+                    display_val = f"{answer.value}"
+                else:
+                    display_val = "<i>No rating provided</i>"
+            else:
+                display_val = answer.display_value or answer.value or "<i>No answer provided</i>"
+            
+            # Add question and answer
+            story.append(Paragraph(f"<b>{q_label}</b>", normal_style))
+            story.append(Paragraph(display_val, answer_style))
+        
+        # Build PDF
+        doc.build(story)
+        
+        # Create response
+        buffer.seek(0)
+        response = HttpResponse(buffer.getvalue(), content_type='application/pdf')
+        response['Content-Disposition'] = f'attachment; filename="response_{form_response.id}.pdf"'
+        return response
+    
     @action(detail=False, methods=['get'])
     def analytics(self, request, form_pk=None):
         """Get response analytics for a form."""
@@ -432,6 +954,145 @@ class FormResponseViewSet(SuccessResponseMixin, viewsets.ModelViewSet):
             })
         
         return self.success_response(data=charts_data)
+    
+    @action(detail=False, methods=['get'], url_path='notification-logs')
+    def notification_logs(self, request, form_pk=None):
+        """
+        Get notification logs for a form.
+        
+        Returns history of all notification attempts for this form.
+        Query params:
+        - status: Filter by status (sent, failed, skipped, pending)
+        - response_id: Filter by specific response
+        """
+        from .models import NotificationLog
+        from .serializers import NotificationLogListSerializer
+        
+        form = get_object_or_404(Form, pk=form_pk)
+        
+        # Check permission
+        if form.owner != request.user and not request.user.is_staff:
+            return Response(
+                {'success': False, 'error': {'code': 'permission_denied', 'message': 'You do not have permission to view notification logs for this form.'}},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        # Build queryset
+        queryset = NotificationLog.objects.filter(form=form).order_by('-created_at')
+        
+        # Apply filters
+        status_filter = request.query_params.get('status')
+        if status_filter:
+            queryset = queryset.filter(status=status_filter)
+        
+        response_id = request.query_params.get('response_id')
+        if response_id:
+            queryset = queryset.filter(response_id=response_id)
+        
+        # Paginate
+        page_size = int(request.query_params.get('page_size', 50))
+        page = int(request.query_params.get('page', 1))
+        offset = (page - 1) * page_size
+        
+        total_count = queryset.count()
+        logs = queryset[offset:offset + page_size]
+        
+        serializer = NotificationLogListSerializer(logs, many=True)
+        
+        return self.success_response(data={
+            'results': serializer.data,
+            'total': total_count,
+            'page': page,
+            'page_size': page_size,
+            'total_pages': (total_count + page_size - 1) // page_size
+        })
+    
+    @action(detail=False, methods=['post'], url_path='resend-notification/(?P<log_id>[^/.]+)')
+    def resend_notification(self, request, form_pk=None, log_id=None):
+        """
+        Resend a specific notification.
+        
+        @param log_id: NotificationLog ID to resend
+        @return: JSON response with result
+        """
+        from .models import NotificationLog
+        from apps.core.notifications import send_notification
+        
+        form = get_object_or_404(Form, pk=form_pk)
+        
+        # Check permission
+        if form.owner != request.user and not request.user.is_staff:
+            return Response(
+                {'success': False, 'error': {'code': 'permission_denied', 'message': 'You do not have permission to resend notifications for this form.'}},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        # Get the notification log
+        try:
+            log = NotificationLog.objects.get(id=log_id, form=form)
+        except NotificationLog.DoesNotExist:
+            return Response(
+                {'success': False, 'error': {'code': 'not_found', 'message': 'Notification log not found.'}},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        
+        # Get the original notification config
+        notification_configs = form.notification_config or []
+        notification_config = None
+        
+        # Try to find matching notification by name
+        for nc in notification_configs:
+            if nc.get('name') == log.notification_name:
+                notification_config = nc
+                break
+        
+        if not notification_config:
+            # Create a basic config from the log metadata
+            notification_config = {
+                'name': log.notification_name,
+                'send_to_type': log.metadata.get('send_to_type', 'email'),
+                'send_to_email': ', '.join(log.recipients) if log.recipients else '',
+                'from_name': '',
+                'from_email': log.from_email,
+                'reply_to': log.reply_to,
+                'cc': ', '.join(log.metadata.get('cc', [])),
+                'bcc': ', '.join(log.metadata.get('bcc', [])),
+                'subject': log.subject,
+                'message': '{all_fields}',
+                'auto_format': log.metadata.get('auto_format', True),
+                'attach_files': log.metadata.get('attach_files', False),
+                'is_active': True
+            }
+        
+        # Build answers dict from the response
+        response_obj = log.response
+        answers_dict = {}
+        for answer in response_obj.answers.all():
+            if answer.values:
+                answers_dict[answer.question_id] = answer.values
+            else:
+                answers_dict[answer.question_id] = answer.value
+        
+        # Resend the notification
+        try:
+            result = send_notification(notification_config, form, response_obj, answers_dict)
+            
+            if result.get('success'):
+                return self.success_response(
+                    data={'log_id': result['log'].id},
+                    message='Notification resent successfully.'
+                )
+            else:
+                return Response(
+                    {'success': False, 'error': {'code': 'send_failed', 'message': result['log'].error_message or 'Failed to send notification.'}},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                )
+        except Exception as e:
+            logger.error(f"Failed to resend notification {log_id}: {e}")
+            return Response(
+                {'success': False, 'error': {'code': 'error', 'message': str(e)}},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
 
 
 class PublicFormSubmitView(SuccessResponseMixin, APIView):
@@ -443,7 +1104,7 @@ class PublicFormSubmitView(SuccessResponseMixin, APIView):
     """
     
     permission_classes = [AllowAny]
-    authentication_classes = []  # Will check auth manually in post() method
+    authentication_classes = [SessionAuthentication]  # Process session cookies for auth
     
     def post(self, request, slug):
         """Submit a complete form response."""
@@ -501,9 +1162,218 @@ class PublicFormSubmitView(SuccessResponseMixin, APIView):
         serializer.is_valid(raise_exception=True)
         response_obj = serializer.save()
         
+        # Check if form has file upload questions - if so, frontend will call finalize endpoint
+        # If no file uploads, process notifications/webhooks immediately
+        has_file_uploads = form.sections.filter(
+            questions__type='file_upload'
+        ).exists()
+        
+        if not has_file_uploads:
+            # No file uploads - process notifications and webhooks immediately
+            self._process_notifications_and_webhooks(form, response_obj)
+        
         return self.created_response(
-            data={'response_id': response_obj.id, 'submitted_at': response_obj.submitted_at.isoformat()},
+            data={
+                'response_id': response_obj.id, 
+                'submitted_at': response_obj.submitted_at.isoformat(),
+                'needs_finalize': has_file_uploads
+            },
             message='Response submitted successfully.'
+        )
+    
+    def _process_notifications_and_webhooks(self, form, response_obj):
+        """Process notifications and webhooks for a submitted response."""
+        # Build answers dict for notifications and webhooks
+        answers_dict = {}
+        for answer in response_obj.answers.all():
+            if answer.values:
+                answers_dict[answer.question_id] = answer.values
+            else:
+                answers_dict[answer.question_id] = answer.value
+        
+        # Process email notifications
+        try:
+            from apps.core.notifications import process_form_notifications
+            
+            notification_results = process_form_notifications(
+                form=form,
+                response=response_obj,
+                answers=answers_dict,
+                event='submission'
+            )
+            
+            logger.info(f"Notifications processed for response {response_obj.id}: {notification_results}")
+            
+        except Exception as e:
+            logger.error(f"Failed to process notifications for response {response_obj.id}: {e}")
+        
+        # Trigger webhooks
+        try:
+            from apps.webhooks.models import trigger_webhooks
+            
+            # Build enriched answers with field names/slugs
+            enriched_answers = {}
+            for answer in response_obj.answers.all():
+                if answer.question:
+                    # Generate field slug from label (same as form builder logic)
+                    if answer.question.label:
+                        field_slug = answer.question.label.lower()
+                        field_slug = re.sub(r'[^a-z0-9]+', '_', field_slug)
+                        field_slug = field_slug.strip('_')
+                    else:
+                        field_slug = f"field_{answer.question.id}"
+                    
+                    enriched_answers[str(answer.question.id)] = {
+                        'field_name': field_slug,
+                        'label': answer.question.label,
+                        'value': answer.value
+                    }
+            
+            webhook_data = {
+                'response_id': response_obj.id,
+                'submitted_at': response_obj.submitted_at.isoformat() if response_obj.submitted_at else None,
+                'respondent': response_obj.respondent.email if response_obj.respondent else None,
+                'answers': enriched_answers
+            }
+            
+            trigger_webhooks(form, 'submission', webhook_data)
+            logger.info(f"Webhooks triggered for response {response_obj.id}")
+            
+        except Exception as e:
+            logger.error(f"Failed to trigger webhooks for response {response_obj.id}: {e}")
+        
+        # Execute database actions
+        try:
+            execute_database_actions(form, response_obj)
+        except Exception as e:
+            logger.error(f"Failed to execute database actions for response {response_obj.id}: {e}")
+
+
+class PublicFormFinalizeView(SuccessResponseMixin, APIView):
+    """
+    Endpoint to finalize form submission after files are uploaded.
+    
+    This endpoint is called by the frontend after all files have been uploaded
+    to trigger notifications and webhooks with complete file information.
+    """
+    
+    permission_classes = [AllowAny]
+    authentication_classes = [SessionAuthentication]
+    
+    def post(self, request, slug, response_id):
+        """
+        Finalize a form submission by triggering notifications and webhooks.
+        
+        @param request: HTTP request
+        @param slug: Form slug
+        @param response_id: Response ID to finalize
+        @return: JSON response
+        """
+        form = get_object_or_404(Form, slug=slug)
+        
+        try:
+            response_obj = FormResponse.objects.get(
+                id=response_id,
+                form=form,
+                status=ResponseStatus.SUBMITTED
+            )
+        except FormResponse.DoesNotExist:
+            return Response(
+                {'success': False, 'error': {'code': 'not_found', 'message': 'Response not found.'}},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        
+        # Check if already finalized (prevent duplicate notification sends)
+        if response_obj.metadata.get('finalized'):
+            return self.success_response(
+                data={'response_id': response_obj.id, 'already_finalized': True},
+                message='Response already finalized.'
+            )
+        
+        # Build answers dict for notifications and webhooks
+        answers_dict = {}
+        for answer in response_obj.answers.all():
+            if answer.values:
+                answers_dict[answer.question_id] = answer.values
+            else:
+                answers_dict[answer.question_id] = answer.value
+        
+        # Process email notifications
+        try:
+            from apps.core.notifications import process_form_notifications
+            
+            notification_results = process_form_notifications(
+                form=form,
+                response=response_obj,
+                answers=answers_dict,
+                event='submission'
+            )
+            
+            logger.info(f"Notifications processed for response {response_obj.id}: {notification_results}")
+            
+        except Exception as e:
+            logger.error(f"Failed to process notifications for response {response_obj.id}: {e}")
+        
+        # Trigger webhooks
+        try:
+            from apps.webhooks.models import trigger_webhooks
+            
+            # Build enriched answers with field names/slugs
+            enriched_answers = {}
+            for answer in response_obj.answers.all():
+                if answer.question:
+                    # Generate field slug from label (same as form builder logic)
+                    if answer.question.label:
+                        field_slug = answer.question.label.lower()
+                        field_slug = re.sub(r'[^a-z0-9]+', '_', field_slug)
+                        field_slug = field_slug.strip('_')
+                    else:
+                        field_slug = f"field_{answer.question.id}"
+                    
+                    enriched_answers[str(answer.question.id)] = {
+                        'field_name': field_slug,
+                        'label': answer.question.label,
+                        'value': answer.value
+                    }
+            
+            # Include file info in webhook data
+            file_info = []
+            for file in response_obj.files.all():
+                file_info.append({
+                    'id': str(file.id),
+                    'filename': file.original_filename,
+                    'size': file.file_size,
+                    'mime_type': file.mime_type,
+                    'url': file.file_url
+                })
+            
+            webhook_data = {
+                'response_id': response_obj.id,
+                'submitted_at': response_obj.submitted_at.isoformat() if response_obj.submitted_at else None,
+                'respondent': response_obj.respondent.email if response_obj.respondent else None,
+                'answers': enriched_answers,
+                'files': file_info
+            }
+            
+            trigger_webhooks(form, 'submission', webhook_data)
+            logger.info(f"Webhooks triggered for response {response_obj.id}")
+            
+        except Exception as e:
+            logger.error(f"Failed to trigger webhooks for response {response_obj.id}: {e}")
+        
+        # Execute database actions
+        try:
+            execute_database_actions(form, response_obj)
+        except Exception as e:
+            logger.error(f"Failed to execute database actions for response {response_obj.id}: {e}")
+        
+        # Mark as finalized to prevent duplicate sends
+        response_obj.metadata['finalized'] = True
+        response_obj.save(update_fields=['metadata'])
+        
+        return self.success_response(
+            data={'response_id': response_obj.id, 'finalized': True},
+            message='Response finalized successfully.'
         )
 
 
@@ -511,7 +1381,7 @@ class PublicFormDraftView(SuccessResponseMixin, APIView):
     """Public endpoint for saving draft responses."""
     
     permission_classes = [AllowAny]
-    authentication_classes = []
+    authentication_classes = [SessionAuthentication]  # Process session cookies for auth
     
     def post(self, request, slug):
         """Save a draft response."""
@@ -535,7 +1405,7 @@ class PublicFormResumeView(SuccessResponseMixin, APIView):
     """Public endpoint for resuming draft responses."""
     
     permission_classes = [AllowAny]
-    authentication_classes = []
+    authentication_classes = [SessionAuthentication]  # Process session cookies for auth
     
     def get(self, request, slug, token):
         """Get a draft response by resume token."""
@@ -565,18 +1435,35 @@ class PublicFormResumeView(SuccessResponseMixin, APIView):
 
 
 class FileUploadView(SuccessResponseMixin, APIView):
-    """Endpoint for file uploads during form submission."""
+    """
+    Endpoint for file uploads during form submission.
+    
+    Updated: 2025-12-23
+    Changes: 
+    - Added response_id support for organizing files in response-specific folders
+    - Added question-specific file size and type validation
+    - Added SessionAuthentication for authenticated uploads
+    """
     
     permission_classes = [AllowAny]
-    authentication_classes = []
+    authentication_classes = [SessionAuthentication]  # Process session cookies for auth
     parser_classes = [MultiPartParser, FormParser]
     
     def post(self, request, slug):
-        """Upload a file."""
+        """
+        Upload a file.
+        
+        @param request: HTTP request with file, question_id, and optional response_id
+        @param slug: Form slug
+        @return: JSON response with file upload details
+        """
+        from apps.forms.models import Question
+        
         form = get_object_or_404(Form, slug=slug, status=FormStatus.PUBLISHED)
         
         file = request.FILES.get('file')
         question_id = request.data.get('question_id')
+        response_id = request.data.get('response_id')
         
         if not file:
             return Response(
@@ -584,28 +1471,85 @@ class FileUploadView(SuccessResponseMixin, APIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
         
-        max_size = getattr(settings, 'MAX_FILE_SIZE', 5 * 1024 * 1024)
-        if file.size > max_size:
+        # Get question-specific config if available
+        question_config = {}
+        if question_id:
+            try:
+                question = Question.objects.get(id=question_id)
+                question_config = question.config or {}
+            except Question.DoesNotExist:
+                pass
+        
+        # Determine max file size (question config takes priority, then settings, then default 5MB)
+        # Ensure max_size_mb is an integer (could be string from JSON config)
+        max_size_mb_raw = question_config.get('max_size', getattr(settings, 'MAX_FILE_SIZE_MB', 5))
+        try:
+            max_size_mb = int(max_size_mb_raw)
+        except (ValueError, TypeError):
+            max_size_mb = 5  # Default to 5MB if invalid
+        max_size_bytes = max_size_mb * 1024 * 1024
+        
+        if file.size > max_size_bytes:
             return Response(
-                {'success': False, 'error': {'code': 'file_too_large', 'message': f'File size exceeds maximum of {max_size // (1024 * 1024)}MB.'}},
+                {'success': False, 'error': {'code': 'file_too_large', 'message': f'File size exceeds maximum of {max_size_mb}MB.'}},
                 status=status.HTTP_400_BAD_REQUEST
             )
         
+        # Get file extension
         ext = file.name.rsplit('.', 1)[-1].lower() if '.' in file.name else ''
-        allowed_extensions = getattr(settings, 'ALLOWED_FILE_EXTENSIONS', ['jpg', 'jpeg', 'png', 'gif', 'pdf', 'doc', 'docx', 'xls', 'xlsx'])
         
-        if ext not in allowed_extensions:
-            return Response(
-                {'success': False, 'error': {'code': 'invalid_file_type', 'message': f'File type .{ext} is not allowed.'}},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+        # Determine allowed file types (question config takes priority)
+        question_allowed_types = question_config.get('allowed_types', None)
+        
+        if question_allowed_types:
+            # Parse allowed types from question config (can be array or comma-separated string)
+            if isinstance(question_allowed_types, str):
+                allowed_types = [t.strip().lower().lstrip('.') for t in question_allowed_types.split(',')]
+            else:
+                allowed_types = [t.strip().lower().lstrip('.') for t in question_allowed_types]
+            
+            # Filter out wildcards and MIME types - only check extensions
+            allowed_extensions = [t for t in allowed_types if '/' not in t and t != '*']
+            
+            # If there are specific extension restrictions, validate
+            if allowed_extensions and ext not in allowed_extensions:
+                return Response(
+                    {'success': False, 'error': {
+                        'code': 'invalid_file_type', 
+                        'message': f'File type .{ext} is not allowed. Allowed types: {", ".join(allowed_extensions)}'
+                    }},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+        else:
+            # Fall back to global settings
+            allowed_extensions = getattr(settings, 'ALLOWED_FILE_EXTENSIONS', ['jpg', 'jpeg', 'png', 'gif', 'pdf', 'doc', 'docx', 'xls', 'xlsx'])
+            
+            if ext not in allowed_extensions:
+                return Response(
+                    {'success': False, 'error': {'code': 'invalid_file_type', 'message': f'File type .{ext} is not allowed.'}},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+        
+        # Validate and get response if provided
+        response_obj = None
+        if response_id:
+            try:
+                response_obj = FormResponse.objects.get(id=response_id, form=form)
+            except FormResponse.DoesNotExist:
+                pass  # Will create folder without response subfolder
         
         file_uuid = uuid.uuid4()
         stored_filename = f"{file_uuid}.{ext}"
-        upload_dir = os.path.join(settings.MEDIA_ROOT, 'responses', str(form.id))
-        os.makedirs(upload_dir, exist_ok=True)
         
-        file_path = os.path.join('responses', str(form.id), stored_filename)
+        # Create folder structure: responses/{form_id}/{response_id}/ or responses/{form_id}/
+        if response_obj:
+            upload_dir = os.path.join(settings.MEDIA_ROOT, 'responses', str(form.id), str(response_obj.id))
+            file_path = os.path.join('responses', str(form.id), str(response_obj.id), stored_filename)
+        else:
+            upload_dir = os.path.join(settings.MEDIA_ROOT, 'responses', str(form.id))
+            file_path = os.path.join('responses', str(form.id), stored_filename)
+        
+        os.makedirs(upload_dir, exist_ok=True)
         full_path = os.path.join(settings.MEDIA_ROOT, file_path)
         
         md5 = hashlib.md5()
@@ -615,6 +1559,7 @@ class FileUploadView(SuccessResponseMixin, APIView):
                 dest.write(chunk)
         
         upload = FileUpload.objects.create(
+            response=response_obj,
             question_id=question_id if question_id else None,
             uploaded_by=request.user if request.user.is_authenticated else None,
             original_filename=file.name,

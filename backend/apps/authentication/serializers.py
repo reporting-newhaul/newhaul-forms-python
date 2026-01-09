@@ -1,6 +1,7 @@
 # =============================================================================
 # Form Builder - Authentication Serializers
-# Created: 2025-12-07
+# Updated: 2025-12-24
+# Changes: Added PasswordResetRequestSerializer and PasswordResetConfirmSerializer
 # Description: Serializers for authentication endpoints
 # =============================================================================
 """
@@ -209,4 +210,68 @@ class AuthResponseSerializer(serializers.Serializer):
         required=False,
         help_text='Token expiration in seconds'
     )
+    must_change_password = serializers.BooleanField(
+        required=False,
+        help_text='Whether user must change password on login'
+    )
     user = UserSerializer(help_text='Authenticated user information')
+
+
+class PasswordResetRequestSerializer(serializers.Serializer):
+    """
+    Serializer for password reset request (forgot password).
+    
+    Accepts email address and triggers sending of reset link.
+    """
+    
+    email = serializers.EmailField(
+        required=True,
+        help_text='Email address associated with the account'
+    )
+    
+    def validate_email(self, value):
+        """
+        Normalize email address.
+        
+        @param value: Email address.
+        @return: Normalized email.
+        """
+        return value.lower().strip()
+
+
+class PasswordResetConfirmSerializer(serializers.Serializer):
+    """
+    Serializer for password reset confirmation.
+    
+    Accepts token and new password to complete the reset.
+    """
+    
+    token = serializers.CharField(
+        required=True,
+        help_text='Password reset token from email'
+    )
+    new_password = serializers.CharField(
+        required=True,
+        validators=[validate_password],
+        style={'input_type': 'password'},
+        help_text='New password'
+    )
+    new_password_confirm = serializers.CharField(
+        required=True,
+        style={'input_type': 'password'},
+        help_text='Confirm new password'
+    )
+    
+    def validate(self, attrs):
+        """
+        Validate passwords match.
+        
+        @param attrs: Input data.
+        @return: Validated data.
+        @raises serializers.ValidationError: If passwords don't match.
+        """
+        if attrs['new_password'] != attrs['new_password_confirm']:
+            raise serializers.ValidationError({
+                'new_password_confirm': 'Passwords do not match.'
+            })
+        return attrs

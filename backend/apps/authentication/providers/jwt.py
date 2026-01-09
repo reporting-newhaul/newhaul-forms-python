@@ -1,6 +1,7 @@
 # =============================================================================
 # Form Builder - JWT Authentication Provider
-# Created: 2025-12-07
+# Updated: 2025-12-24
+# Changes: Added must_change_password flag in login response
 # Description: JWT token-based authentication provider
 # =============================================================================
 """
@@ -78,6 +79,7 @@ class JWTAuthProvider(BaseAuthProvider):
             'refresh_token': str(refresh),
             'token_type': 'Bearer',
             'expires_in': int(refresh.access_token.lifetime.total_seconds()),
+            'must_change_password': user.must_change_password,
             'user': self.get_user_info(user),
         }
     

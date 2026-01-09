@@ -1,6 +1,7 @@
 # =============================================================================
 # Form Builder - Base Authentication Provider
-# Created: 2025-12-07
+# Updated: 2025-12-24
+# Changes: Added must_change_password to user info for admin password reset flow
 # Description: Abstract base class for authentication providers
 # =============================================================================
 """
@@ -143,4 +144,5 @@ class BaseAuthProvider(ABC):
             'full_name': user.get_full_name(),
             'role': user.role,
             'is_active': user.is_active,
+            'must_change_password': user.must_change_password,
         }

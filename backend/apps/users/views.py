@@ -1,7 +1,7 @@
 # =============================================================================
 # Form Builder - User Views
-# Updated: 2025-12-08
-# Changes: Allow users to retrieve their own profile via user-detail endpoint
+# Updated: 2025-12-24
+# Changes: Added admin password reset endpoint, clear must_change_password on password change
 # =============================================================================
 """
 User management API views.
@@ -28,6 +28,7 @@ from .serializers import (
     UserUpdateSerializer,
     UserAdminSerializer,
     PasswordChangeSerializer,
+    AdminPasswordResetSerializer,
 )
 
 
@@ -112,9 +113,10 @@ class PasswordChangeView(SuccessResponseMixin, generics.GenericAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         
-        # Update password
+        # Update password and clear must_change_password flag
         request.user.set_password(serializer.validated_data['new_password'])
-        request.user.save()
+        request.user.must_change_password = False
+        request.user.save(update_fields=['password', 'must_change_password'])
         
         return self.success_response(
             message='Password changed successfully.'
@@ -303,4 +305,38 @@ class UserViewSet(SuccessResponseMixin, viewsets.ModelViewSet):
         return self.success_response(
             data=UserSerializer(user).data,
             message='User deactivated successfully.'
+        )
+    
+    @action(detail=True, methods=['post'], url_path='reset-password')
+    def reset_password(self, request, pk=None):
+        """
+        Reset a user's password (admin action).
+        
+        Generates a random 10-character password and sets must_change_password=True.
+        Returns the generated password to the admin.
+        
+        @param request: The incoming request.
+        @param pk: User primary key.
+        @return: Response with the generated password.
+        """
+        user = self.get_object()
+        
+        # Prevent resetting own password via this endpoint
+        if user == request.user:
+            return Response(
+                {'success': False, 'error': {'message': 'Use the change password feature to update your own password.'}},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        serializer = AdminPasswordResetSerializer()
+        new_password = serializer.save(user)
+        
+        return self.success_response(
+            data={
+                'user_id': user.id,
+                'username': user.username,
+                'email': user.email,
+                'temporary_password': new_password
+            },
+            message=f'Password reset for {user.username}. User must change password on next login.'
         )

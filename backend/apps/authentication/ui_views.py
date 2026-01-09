@@ -1,20 +1,22 @@
 # =============================================================================
 # Form Builder - Authentication UI Views
-# Updated: 2025-12-08
+# Updated: 2025-12-24
 # Changes: 
-# - Added "next" parameter handling for post-login redirect with security
-# - Enhanced logout to clear sessionStorage tokens before redirect
+# - Added forgot password and password reset views
+# - Added force password change view
 # Description: Django views for rendering authentication UI pages
 # =============================================================================
 """
 UI views for authentication pages.
 
-These views render HTML templates for login, register, etc.
+These views render HTML templates for login, register, forgot password, etc.
 """
 
 from django.shortcuts import render, redirect
 from django.contrib.auth import logout as auth_logout
 from django.utils.http import url_has_allowed_host_and_scheme
+
+from .models import PasswordResetToken
 
 
 def _get_safe_redirect_url(request, default='/'):
@@ -132,3 +134,64 @@ def logout_view(request):
         </body>
         </html>
     """)
+
+
+def forgot_password_view(request):
+    """
+    Render the forgot password page.
+    
+    Allows users to request a password reset email.
+    
+    @param request: The HTTP request object.
+    @return: Rendered forgot password template.
+    """
+    # Redirect if already logged in
+    if request.user.is_authenticated:
+        return redirect('/')
+    
+    return render(request, 'auth/forgot_password.html')
+
+
+def password_reset_view(request, token):
+    """
+    Render the password reset page.
+    
+    Validates the token and shows the password reset form if valid.
+    
+    @param request: The HTTP request object.
+    @param token: The password reset token from the URL.
+    @return: Rendered password reset template.
+    """
+    # Redirect if already logged in
+    if request.user.is_authenticated:
+        return redirect('/')
+    
+    # Validate token
+    token_obj = PasswordResetToken.get_valid_token(token)
+    
+    return render(request, 'auth/password_reset.html', {
+        'token': token,
+        'token_valid': token_obj is not None,
+        'user_email': token_obj.user.email if token_obj else None
+    })
+
+
+def force_password_change_view(request):
+    """
+    Render the force password change page.
+    
+    Shown to users who must change their password (admin reset).
+    Requires authentication.
+    
+    @param request: The HTTP request object.
+    @return: Rendered force password change template or redirect.
+    """
+    # Must be logged in
+    if not request.user.is_authenticated:
+        return redirect('/login/?next=/change-password/')
+    
+    # If user doesn't need to change password, redirect to dashboard
+    if not request.user.must_change_password:
+        return redirect('/')
+    
+    return render(request, 'auth/force_password_change.html')

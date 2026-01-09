@@ -35,6 +35,8 @@ urlpatterns = [
     path('', include('apps.forms.ui_urls')),
     path('', include('apps.authentication.ui_urls')),
     path('', include('apps.settings.ui_urls')),
+    path('', include('apps.datasources.ui_urls')),
+    path('', include('apps.database_actions.ui_urls')),
     
     # Admin
     path('admin/', admin.site.urls),
@@ -54,6 +56,7 @@ urlpatterns = [
     path('api/', include('apps.forms.urls')),
     path('api/', include('apps.responses.urls')),
     path('api/', include('apps.datasources.urls')),
+    path('api/', include('apps.database_actions.urls')),
     path('api/', include('apps.logic.urls')),
     path('api/', include('apps.webhooks.urls')),
     path('api/', include('apps.analytics.urls')),

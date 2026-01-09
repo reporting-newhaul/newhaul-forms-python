@@ -1,6 +1,7 @@
 # =============================================================================
 # Form Builder - Development Settings
-# Created: 2025-12-07
+# Updated: 2025-12-24
+# Changes: Email backend now uses .env setting instead of hardcoded console
 # Description: Development-specific settings (extends base.py)
 # =============================================================================
 """
@@ -48,10 +49,11 @@ except ImportError:
 # }
 
 # =============================================================================
-# Email Backend (Console for development)
+# Email Backend (Uses .env setting - SMTP or Console)
 # =============================================================================
-
-EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+# EMAIL_BACKEND is now configured via .env file
+# Set EMAIL_BACKEND=django.core.mail.backends.console.EmailBackend for console output
+# Set EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend for real emails
 
 # =============================================================================
 # CORS (Allow all in development)

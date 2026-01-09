@@ -1,0 +1,1071 @@
+<!-- =============================================================================
+     Form Builder - Datasources Management
+     Created: 2025-12-23
+     Updated: 2026-01-08
+     Changes:
+     - Added comprehensive validation to Test Datasource functionality (2026-01-08)
+       * Shows detailed error alerts for missing 'value'/'label' fields
+       * Displays warnings for empty values
+       * Logs sample data to console for debugging
+       * Clear error messages guide admins to fix configuration issues
+     - Fixed editDatasource: restore table/column values AFTER loading dropdown options
+     - Added auth_config fields for API authentication (API Key, Bearer, Basic Auth)
+     - Fixed editDatasource to fetch full details (list API didn't include all fields)
+     - Added allowed_users selector for private datasources (user search with autocomplete)
+     - Fixed header "Add Datasource" button scope issue using Alpine.js $dispatch events
+     Description: Admin page for managing datasources
+============================================================================= -->
+{% extends 'base.html' %}
+
+{% block title %}Datasources - Form Builder{% endblock %}
+{% block page_title %}Datasources{% endblock %}
+
+{% block header_actions %}
+<button @click="$dispatch('open-create-datasource')" 
+        class="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors">
+    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+    </svg>
+    Add Datasource
+</button>
+{% endblock %}
+
+{% block content %}
+<div x-data="datasourcesManager()" x-init="init()" @open-create-datasource.window="showCreateModal = true">
+    
+    <!-- Filters -->
+    <div class="mb-6 flex flex-wrap items-center gap-4">
+        <div class="flex items-center gap-2">
+            <label class="text-sm font-medium text-gray-700">Type:</label>
+            <select x-model="filters.type" @change="loadDatasources()"
+                    class="px-3 py-1.5 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500">
+                <option value="">All</option>
+                <option value="database">Database</option>
+                <option value="api">API</option>
+            </select>
+        </div>
+        <div class="flex items-center gap-2">
+            <label class="text-sm font-medium text-gray-700">Access:</label>
+            <select x-model="filters.is_public" @change="loadDatasources()"
+                    class="px-3 py-1.5 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500">
+                <option value="">All</option>
+                <option value="true">Public</option>
+                <option value="false">Private</option>
+            </select>
+        </div>
+    </div>
+    
+    <!-- Loading State -->
+    <div x-show="loading" class="flex items-center justify-center py-12">
+        <div class="flex items-center gap-3 text-gray-500">
+            <svg class="animate-spin h-6 w-6" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+            </svg>
+            <span>Loading datasources...</span>
+        </div>
+    </div>
+    
+    <!-- Empty State -->
+    <div x-show="!loading && datasources.length === 0" class="text-center py-12 bg-white rounded-xl border border-gray-200">
+        <svg class="mx-auto h-16 w-16 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" 
+                  d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
+        </svg>
+        <h3 class="mt-4 text-lg font-medium text-gray-900">No Datasources</h3>
+        <p class="mt-2 text-sm text-gray-500">Create a datasource to populate dropdowns dynamically.</p>
+        <button @click="showCreateModal = true" 
+                class="mt-4 inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+            </svg>
+            Add Datasource
+        </button>
+    </div>
+    
+    <!-- Datasources Grid -->
+    <div x-show="!loading && datasources.length > 0" class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        <template x-for="ds in datasources" :key="ds.id">
+            <div class="bg-white rounded-xl border border-gray-200 p-5 hover:shadow-md transition-shadow">
+                <div class="flex items-start justify-between">
+                    <div class="flex-1 min-w-0">
+                        <h3 class="text-sm font-semibold text-gray-900 truncate" x-text="ds.display_name || ds.name"></h3>
+                        <p class="text-xs text-gray-500 mt-0.5" x-text="ds.name" x-show="ds.display_name"></p>
+                    </div>
+                    <div class="flex items-center gap-1 ml-3">
+                        <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium"
+                              :class="ds.type === 'database' ? 'bg-blue-100 text-blue-800' : 'bg-purple-100 text-purple-800'"
+                              x-text="ds.type === 'database' ? 'DB' : 'API'"></span>
+                        <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium"
+                              :class="ds.is_public ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'">
+                            <span x-text="ds.is_public ? 'Public' : 'Private'"></span>
+                            <span x-show="!ds.is_public && ds.allowed_user_count > 0" 
+                                  class="ml-1" 
+                                  x-text="'(' + ds.allowed_user_count + ')'"></span>
+                        </span>
+                    </div>
+                </div>
+                
+                <p class="mt-2 text-sm text-gray-600 line-clamp-2" x-text="ds.display_description || 'No description'"></p>
+                
+                <div class="mt-4 pt-4 border-t border-gray-100">
+                    <div class="flex items-center justify-between text-xs text-gray-500">
+                        <div x-show="ds.type === 'database'">
+                            <span class="font-medium" x-text="ds.connection_name || 'No connection'"></span>
+                            <span x-show="ds.db_table" x-text="' → ' + ds.db_table"></span>
+                        </div>
+                        <div x-show="ds.type === 'api'" class="truncate max-w-[200px]" x-text="ds.api_url"></div>
+                        
+                        <div class="flex items-center gap-1">
+                            <button @click="previewDatasource(ds)" 
+                                    class="p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+                                    title="Preview">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
+                                </svg>
+                            </button>
+                            <button @click="testDatasource(ds)" 
+                                    :disabled="testingId === ds.id"
+                                    class="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                                    title="Test">
+                                <svg x-show="testingId !== ds.id" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+                                </svg>
+                                <svg x-show="testingId === ds.id" class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                                </svg>
+                            </button>
+                            <button @click="editDatasource(ds)" 
+                                    class="p-1.5 text-gray-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors"
+                                    title="Edit">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
+                                </svg>
+                            </button>
+                            <button @click="deleteDatasource(ds)" 
+                                    class="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                                    title="Delete">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </template>
+    </div>
+    
+    <!-- Create/Edit Modal -->
+    <div x-show="showCreateModal || showEditModal" 
+         x-cloak
+         class="fixed inset-0 z-50 overflow-y-auto"
+         @keydown.escape.window="closeModals()">
+        <div class="flex items-center justify-center min-h-screen px-4 pt-4 pb-20 text-center sm:p-0">
+            <div class="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" @click="closeModals()"></div>
+            
+            <div class="relative bg-white rounded-xl shadow-xl transform transition-all sm:my-8 sm:max-w-2xl sm:w-full">
+                <form @submit.prevent="saveDatasource()">
+                    <div class="px-6 py-4 border-b border-gray-200">
+                        <h3 class="text-lg font-semibold text-gray-900" x-text="showEditModal ? 'Edit Datasource' : 'New Datasource'"></h3>
+                    </div>
+                    
+                    <div class="px-6 py-4 space-y-4 max-h-[60vh] overflow-y-auto">
+                        <!-- Basic Info -->
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Internal Name *</label>
+                                <input type="text" x-model="formData.name" required
+                                       class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+                                       placeholder="e.g., countries_list">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Display Name *</label>
+                                <input type="text" x-model="formData.display_name" required
+                                       class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+                                       placeholder="e.g., Countries">
+                            </div>
+                        </div>
+                        
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Description (for designers)</label>
+                            <textarea x-model="formData.display_description" rows="2"
+                                      class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+                                      placeholder="Describe what this datasource returns"></textarea>
+                        </div>
+                        
+                        <!-- Type Selection -->
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">Source Type *</label>
+                            <div class="flex gap-4">
+                                <label class="flex items-center gap-2 cursor-pointer">
+                                    <input type="radio" x-model="formData.type" value="database" class="text-primary-600">
+                                    <span class="text-sm">Database Query</span>
+                                </label>
+                                <label class="flex items-center gap-2 cursor-pointer">
+                                    <input type="radio" x-model="formData.type" value="api" class="text-primary-600">
+                                    <span class="text-sm">External API</span>
+                                </label>
+                            </div>
+                        </div>
+                        
+                        <!-- Database Configuration -->
+                        <div x-show="formData.type === 'database'" class="space-y-4 p-4 bg-gray-50 rounded-lg">
+                            <h4 class="text-sm font-medium text-gray-900">Database Configuration</h4>
+                            
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Database Connection *</label>
+                                <select x-model.number="formData.connection" @change="loadTablesForConnection()"
+                                        class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500">
+                                    <option value="">Select a connection...</option>
+                                    <template x-for="conn in connections" :key="conn.id">
+                                        <option :value="conn.id" x-text="conn.name + ' (' + conn.database + ')'"></option>
+                                    </template>
+                                </select>
+                            </div>
+                            
+                            <div class="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">Table</label>
+                                    <select x-model="formData.db_table" @change="loadColumnsForTable()"
+                                            class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500">
+                                        <option value="">Select a table...</option>
+                                        <template x-for="table in availableTables" :key="table">
+                                            <option :value="table" x-text="table"></option>
+                                        </template>
+                                    </select>
+                                </div>
+                                <div class="flex items-end">
+                                    <label class="flex items-center gap-2 cursor-pointer">
+                                        <input type="checkbox" x-model="formData.allow_custom_query" class="text-primary-600 rounded">
+                                        <span class="text-sm text-gray-700">Use custom SQL query</span>
+                                    </label>
+                                </div>
+                            </div>
+                            
+                            <div x-show="formData.allow_custom_query">
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Custom SQL Query</label>
+                                <textarea x-model="formData.db_query" rows="3"
+                                          class="w-full px-3 py-2 font-mono text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500"
+                                          placeholder="SELECT id as value, name as label FROM my_table WHERE active = 1"></textarea>
+                                <p class="mt-1 text-xs text-gray-500">Use {parent_value} for cascading dropdowns</p>
+                            </div>
+                            
+                            <div x-show="!formData.allow_custom_query" class="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">Value Column *</label>
+                                    <select x-model="formData.value_column"
+                                            class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500">
+                                        <option value="">Select column...</option>
+                                        <template x-for="col in availableColumns" :key="col.name">
+                                            <option :value="col.name" x-text="col.name + ' (' + col.type + ')'"></option>
+                                        </template>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">Label Column *</label>
+                                    <select x-model="formData.label_column"
+                                            class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500">
+                                        <option value="">Select column...</option>
+                                        <template x-for="col in availableColumns" :key="col.name">
+                                            <option :value="col.name" x-text="col.name + ' (' + col.type + ')'"></option>
+                                        </template>
+                                    </select>
+                                </div>
+                            </div>
+                            
+                            <div x-show="!formData.allow_custom_query" class="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">Parent Column (cascading)</label>
+                                    <select x-model="formData.parent_column"
+                                            class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500">
+                                        <option value="">None (no cascading)</option>
+                                        <template x-for="col in availableColumns" :key="col.name">
+                                            <option :value="col.name" x-text="col.name"></option>
+                                        </template>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">Order By Column</label>
+                                    <select x-model="formData.order_column"
+                                            class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500">
+                                        <option value="">Default (label column)</option>
+                                        <template x-for="col in availableColumns" :key="col.name">
+                                            <option :value="col.name" x-text="col.name"></option>
+                                        </template>
+                                    </select>
+                                </div>
+                            </div>
+                            
+                            <div x-show="!formData.allow_custom_query">
+                                <label class="block text-sm font-medium text-gray-700 mb-1">WHERE Clause (optional)</label>
+                                <input type="text" x-model="formData.where_clause"
+                                       class="w-full px-3 py-2 font-mono text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500"
+                                       placeholder="active = 1 AND deleted_at IS NULL">
+                            </div>
+                        </div>
+                        
+                        <!-- API Configuration -->
+                        <div x-show="formData.type === 'api'" class="space-y-4 p-4 bg-gray-50 rounded-lg">
+                            <h4 class="text-sm font-medium text-gray-900">API Configuration</h4>
+                            
+                            <div class="grid grid-cols-4 gap-4">
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">Method</label>
+                                    <select x-model="formData.api_method"
+                                            class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500">
+                                        <option value="GET">GET</option>
+                                        <option value="POST">POST</option>
+                                    </select>
+                                </div>
+                                <div class="col-span-3">
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">API URL *</label>
+                                    <input type="url" x-model="formData.api_url"
+                                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500"
+                                           placeholder="https://api.example.com/options">
+                                </div>
+                            </div>
+                            
+                            <div class="grid grid-cols-3 gap-4">
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">Response Path</label>
+                                    <input type="text" x-model="formData.response_path"
+                                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500"
+                                           placeholder="data.items">
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">Value Path</label>
+                                    <input type="text" x-model="formData.value_path"
+                                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500"
+                                           placeholder="id">
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">Label Path</label>
+                                    <input type="text" x-model="formData.label_path"
+                                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500"
+                                           placeholder="name">
+                                </div>
+                            </div>
+                            
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Authentication</label>
+                                <select x-model="formData.auth_type"
+                                        class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500">
+                                    <option value="none">No Authentication</option>
+                                    <option value="api_key">API Key</option>
+                                    <option value="bearer">Bearer Token</option>
+                                    <option value="basic">Basic Auth</option>
+                                </select>
+                            </div>
+                            
+                            <!-- API Key Auth Fields -->
+                            <template x-if="formData.auth_type === 'api_key'">
+                                <div class="grid grid-cols-2 gap-4 p-3 bg-gray-50 rounded-lg">
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-1">Header Name</label>
+                                        <input type="text" x-model="formData.auth_config.header_name"
+                                               class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500"
+                                               placeholder="X-API-Key">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-1">API Key</label>
+                                        <input type="password" x-model="formData.auth_config.api_key"
+                                               class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500"
+                                               placeholder="Your API key">
+                                    </div>
+                                </div>
+                            </template>
+                            
+                            <!-- Bearer Token Auth Fields -->
+                            <template x-if="formData.auth_type === 'bearer'">
+                                <div class="p-3 bg-gray-50 rounded-lg">
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">Bearer Token</label>
+                                    <input type="password" x-model="formData.auth_config.token"
+                                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500"
+                                           placeholder="Your bearer token">
+                                </div>
+                            </template>
+                            
+                            <!-- Basic Auth Fields -->
+                            <template x-if="formData.auth_type === 'basic'">
+                                <div class="grid grid-cols-2 gap-4 p-3 bg-gray-50 rounded-lg">
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-1">Username</label>
+                                        <input type="text" x-model="formData.auth_config.username"
+                                               class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500"
+                                               placeholder="Username">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-1">Password</label>
+                                        <input type="password" x-model="formData.auth_config.password"
+                                               class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500"
+                                               placeholder="Password">
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+                        
+                        <!-- Access Control -->
+                        <div class="pt-4 border-t border-gray-200 space-y-4">
+                            <h4 class="text-sm font-medium text-gray-900">Access Control</h4>
+                            
+                            <div class="flex items-center gap-3">
+                                <label class="relative inline-flex items-center cursor-pointer">
+                                    <input type="checkbox" x-model="formData.is_public" class="sr-only peer">
+                                    <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary-600"></div>
+                                </label>
+                                <div>
+                                    <span class="text-sm font-medium text-gray-700">Public Datasource</span>
+                                    <p class="text-xs text-gray-500">All form designers can use this datasource</p>
+                                </div>
+                            </div>
+                            
+                            <!-- Allowed Users (only when not public) -->
+                            <div x-show="!formData.is_public" class="space-y-3">
+                                <label class="block text-sm font-medium text-gray-700">Allowed Users</label>
+                                <p class="text-xs text-gray-500">Only these users can use this datasource in their forms</p>
+                                
+                                <!-- User Search -->
+                                <div class="relative">
+                                    <input type="text" 
+                                           x-model="userSearch"
+                                           @input.debounce.300ms="searchUsers()"
+                                           @focus="showUserDropdown = true"
+                                           placeholder="Search users by name, email, or username..."
+                                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500">
+                                    
+                                    <!-- Search Results Dropdown -->
+                                    <div x-show="showUserDropdown && userSearchResults.length > 0" 
+                                         @click.away="showUserDropdown = false"
+                                         class="absolute z-10 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
+                                        <template x-for="user in userSearchResults" :key="user.id">
+                                            <button type="button"
+                                                    @click="addAllowedUser(user)"
+                                                    class="w-full px-3 py-2 text-left hover:bg-gray-50 flex items-center gap-2 text-sm">
+                                                <div class="w-8 h-8 bg-primary-100 text-primary-700 rounded-full flex items-center justify-center font-medium text-xs"
+                                                     x-text="(user.first_name?.[0] || user.username[0]).toUpperCase()"></div>
+                                                <div class="flex-1 min-w-0">
+                                                    <div class="font-medium text-gray-900 truncate" 
+                                                         x-text="user.first_name ? (user.first_name + ' ' + user.last_name) : user.username"></div>
+                                                    <div class="text-xs text-gray-500 truncate" x-text="user.email"></div>
+                                                </div>
+                                            </button>
+                                        </template>
+                                    </div>
+                                    
+                                    <!-- No Results -->
+                                    <div x-show="showUserDropdown && userSearch.length >= 2 && userSearchResults.length === 0 && !searchingUsers" 
+                                         class="absolute z-10 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg p-3 text-sm text-gray-500">
+                                        No users found matching "<span x-text="userSearch"></span>"
+                                    </div>
+                                </div>
+                                
+                                <!-- Selected Users -->
+                                <div class="flex flex-wrap gap-2" x-show="formData.allowed_users.length > 0">
+                                    <template x-for="userId in formData.allowed_users" :key="userId">
+                                        <span class="inline-flex items-center gap-1 px-2 py-1 bg-primary-100 text-primary-800 rounded-full text-xs">
+                                            <span x-text="getAllowedUserName(userId)"></span>
+                                            <button type="button" @click="removeAllowedUser(userId)" class="hover:text-primary-600">
+                                                <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                                                </svg>
+                                            </button>
+                                        </span>
+                                    </template>
+                                </div>
+                                
+                                <p x-show="!formData.is_public && formData.allowed_users.length === 0" class="text-xs text-amber-600">
+                                    ⚠️ No users selected - only admins will be able to use this datasource
+                                </p>
+                            </div>
+                            
+                            <div class="flex items-center gap-3">
+                                <label class="relative inline-flex items-center cursor-pointer">
+                                    <input type="checkbox" x-model="formData.is_active" class="sr-only peer">
+                                    <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary-600"></div>
+                                </label>
+                                <span class="text-sm font-medium text-gray-700">Active</span>
+                            </div>
+                        </div>
+                        
+                        <!-- Caching -->
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Cache TTL (seconds)</label>
+                                <input type="number" x-model.number="formData.cache_ttl" min="0" max="86400"
+                                       class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500">
+                                <p class="mt-1 text-xs text-gray-500">0 = no caching</p>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Preview Count</label>
+                                <input type="number" x-model.number="formData.preview_count" min="1" max="50"
+                                       class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500">
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="px-6 py-4 border-t border-gray-200 flex items-center justify-end gap-3">
+                        <button type="button" @click="closeModals()" 
+                                class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors">
+                            Cancel
+                        </button>
+                        <button type="submit" :disabled="saving"
+                                class="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors disabled:opacity-50">
+                            <svg x-show="saving" class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                            </svg>
+                            <span x-text="saving ? 'Saving...' : (showEditModal ? 'Update' : 'Create')"></span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Preview Modal -->
+    <div x-show="showPreviewModal" 
+         x-cloak
+         class="fixed inset-0 z-50 overflow-y-auto"
+         @keydown.escape.window="showPreviewModal = false">
+        <div class="flex items-center justify-center min-h-screen px-4 pt-4 pb-20 text-center sm:p-0">
+            <div class="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" @click="showPreviewModal = false"></div>
+            
+            <div class="relative bg-white rounded-xl shadow-xl transform transition-all sm:my-8 sm:max-w-xl sm:w-full">
+                <div class="px-6 py-4 border-b border-gray-200 flex items-center justify-between">
+                    <h3 class="text-lg font-semibold text-gray-900">
+                        Preview: <span x-text="previewDatasourceName"></span>
+                    </h3>
+                    <button @click="showPreviewModal = false" class="text-gray-400 hover:text-gray-500">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                        </svg>
+                    </button>
+                </div>
+                
+                <div class="px-6 py-4 max-h-[60vh] overflow-y-auto">
+                    <div x-show="loadingPreview" class="flex items-center justify-center py-8">
+                        <svg class="animate-spin h-6 w-6 text-gray-400" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                        </svg>
+                    </div>
+                    
+                    <div x-show="!loadingPreview && previewError" class="text-center py-8 text-red-500" x-text="previewError"></div>
+                    
+                    <div x-show="!loadingPreview && !previewError" class="space-y-2">
+                        <div class="flex justify-between text-sm text-gray-500 mb-4">
+                            <span>Showing <span x-text="previewData.preview_count"></span> of <span x-text="previewData.total_count"></span> results</span>
+                            <span x-show="previewData.cached" class="text-green-600">Cached</span>
+                        </div>
+                        
+                        <template x-for="(opt, index) in previewData.options" :key="index">
+                            <div class="flex items-center justify-between py-2 px-3 bg-gray-50 rounded-lg text-sm">
+                                <span class="font-medium text-gray-900" x-text="opt.label"></span>
+                                <span class="text-gray-500 font-mono text-xs" x-text="opt.value"></span>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Delete Confirmation Modal -->
+    <div x-show="showDeleteModal" 
+         x-cloak
+         class="fixed inset-0 z-50 overflow-y-auto">
+        <div class="flex items-center justify-center min-h-screen px-4 pt-4 pb-20 text-center sm:p-0">
+            <div class="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" @click="showDeleteModal = false"></div>
+            
+            <div class="relative bg-white rounded-xl shadow-xl transform transition-all sm:my-8 sm:max-w-md sm:w-full">
+                <div class="p-6">
+                    <div class="flex items-center justify-center w-12 h-12 mx-auto bg-red-100 rounded-full">
+                        <svg class="w-6 h-6 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                        </svg>
+                    </div>
+                    <h3 class="mt-4 text-lg font-semibold text-gray-900 text-center">Delete Datasource</h3>
+                    <p class="mt-2 text-sm text-gray-500 text-center">
+                        Are you sure you want to delete "<span x-text="datasourceToDelete?.display_name || datasourceToDelete?.name"></span>"?
+                    </p>
+                    <div class="mt-6 flex gap-3 justify-center">
+                        <button @click="showDeleteModal = false" 
+                                class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50">
+                            Cancel
+                        </button>
+                        <button @click="confirmDelete()" 
+                                :disabled="deleting"
+                                class="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:opacity-50">
+                            <span x-text="deleting ? 'Deleting...' : 'Delete'"></span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function datasourcesManager() {
+    return {
+        datasources: [],
+        connections: [],
+        loading: true,
+        showCreateModal: false,
+        showEditModal: false,
+        showPreviewModal: false,
+        showDeleteModal: false,
+        saving: false,
+        testingId: null,
+        deleting: false,
+        loadingPreview: false,
+        previewData: { options: [], total_count: 0, preview_count: 0, cached: false },
+        previewDatasourceName: '',
+        previewError: null,
+        datasourceToDelete: null,
+        availableTables: [],
+        availableColumns: [],
+        filters: {
+            type: '',
+            is_public: ''
+        },
+        formData: {
+            name: '',
+            display_name: '',
+            display_description: '',
+            type: 'database',
+            is_active: true,
+            is_public: false,
+            allowed_users: [],
+            connection: '',
+            db_table: '',
+            db_query: '',
+            allow_custom_query: false,
+            value_column: '',
+            label_column: '',
+            parent_column: '',
+            order_column: '',
+            where_clause: '',
+            api_url: '',
+            api_method: 'GET',
+            auth_type: 'none',
+            auth_config: {
+                header_name: 'X-API-Key',
+                api_key: '',
+                token: '',
+                username: '',
+                password: ''
+            },
+            response_path: '',
+            value_path: 'id',
+            label_path: 'name',
+            cache_ttl: 300,
+            preview_count: 5
+        },
+        
+        // User search for allowed_users
+        userSearch: '',
+        userSearchResults: [],
+        searchingUsers: false,
+        showUserDropdown: false,
+        userCache: {},  // Cache user info by ID for display
+        
+        getEmptyFormData() {
+            return {
+                name: '',
+                display_name: '',
+                display_description: '',
+                type: 'database',
+                is_active: true,
+                is_public: false,
+                allowed_users: [],
+                connection: '',
+                db_table: '',
+                db_query: '',
+                allow_custom_query: false,
+                value_column: '',
+                label_column: '',
+                parent_column: '',
+                order_column: '',
+                where_clause: '',
+                api_url: '',
+                api_method: 'GET',
+                auth_type: 'none',
+                auth_config: {
+                    header_name: 'X-API-Key',
+                    api_key: '',
+                    token: '',
+                    username: '',
+                    password: ''
+                },
+                response_path: '',
+                value_path: 'id',
+                label_path: 'name',
+                cache_ttl: 300,
+                preview_count: 5
+            };
+        },
+        
+        async init() {
+            await Promise.all([
+                this.loadDatasources(),
+                this.loadConnections()
+            ]);
+        },
+        
+        async loadDatasources() {
+            this.loading = true;
+            try {
+                let url = '/api/admin/datasources/';
+                const params = new URLSearchParams();
+                if (this.filters.type) params.append('type', this.filters.type);
+                if (this.filters.is_public) params.append('is_public', this.filters.is_public);
+                if (params.toString()) url += '?' + params.toString();
+                
+                const response = await api(url);
+                this.datasources = response.data || [];
+            } catch (error) {
+                showToast(error.message || 'Failed to load datasources', 'error');
+            } finally {
+                this.loading = false;
+            }
+        },
+        
+        async loadConnections() {
+            try {
+                const response = await api('/api/admin/connections/');
+                this.connections = response.data || [];
+            } catch (error) {
+                console.error('Failed to load connections:', error);
+            }
+        },
+        
+        async loadTablesForConnection() {
+            if (!this.formData.connection) {
+                this.availableTables = [];
+                return;
+            }
+            
+            try {
+                const response = await api(`/api/admin/connections/${this.formData.connection}/tables/`);
+                this.availableTables = response.data || [];
+            } catch (error) {
+                console.error('Failed to load tables:', error);
+                this.availableTables = [];
+            }
+        },
+        
+        async loadColumnsForTable() {
+            if (!this.formData.connection || !this.formData.db_table) {
+                this.availableColumns = [];
+                return;
+            }
+            
+            try {
+                const response = await api(`/api/admin/connections/${this.formData.connection}/columns/?table=${encodeURIComponent(this.formData.db_table)}`);
+                this.availableColumns = response.data || [];
+            } catch (error) {
+                console.error('Failed to load columns:', error);
+                this.availableColumns = [];
+            }
+        },
+        
+        async editDatasource(ds) {
+            // Fetch full datasource details (list endpoint doesn't include all fields)
+            try {
+                const response = await api(`/api/admin/datasources/${ds.id}/`);
+                const fullDs = response.data;
+                
+                // Extract user IDs from allowed_users (may be objects or IDs)
+                const allowedUserIds = (fullDs.allowed_users || []).map(u => typeof u === 'object' ? u.id : u);
+                
+                // Cache user info for display
+                if (fullDs.allowed_users_detail) {
+                    fullDs.allowed_users_detail.forEach(u => {
+                        this.userCache[u.id] = u;
+                    });
+                }
+                
+                // Store values to restore after loading options
+                const savedTable = fullDs.db_table || '';
+                const savedValueCol = fullDs.value_column || '';
+                const savedLabelCol = fullDs.label_column || '';
+                const savedParentCol = fullDs.parent_column || '';
+                const savedOrderCol = fullDs.order_column || '';
+                
+                this.formData = {
+                    id: fullDs.id,
+                    name: fullDs.name,
+                    display_name: fullDs.display_name || '',
+                    display_description: fullDs.display_description || '',
+                    type: fullDs.type,
+                    is_active: fullDs.is_active,
+                    is_public: fullDs.is_public,
+                    allowed_users: allowedUserIds,
+                    connection: fullDs.connection || '',
+                    db_table: '', // Set after tables load
+                    db_query: fullDs.db_query || '',
+                    allow_custom_query: fullDs.allow_custom_query || false,
+                    value_column: '', // Set after columns load
+                    label_column: '', // Set after columns load
+                    parent_column: '', // Set after columns load
+                    order_column: '', // Set after columns load
+                    where_clause: fullDs.where_clause || '',
+                    api_url: fullDs.api_url || '',
+                    api_method: fullDs.api_method || 'GET',
+                    auth_type: fullDs.auth_type || 'none',
+                    auth_config: {
+                        header_name: fullDs.auth_config?.header_name || 'X-API-Key',
+                        api_key: fullDs.auth_config?.api_key || '',
+                        token: fullDs.auth_config?.token || '',
+                        username: fullDs.auth_config?.username || '',
+                        password: fullDs.auth_config?.password || ''
+                    },
+                    response_path: fullDs.response_path || '',
+                    value_path: fullDs.value_path || 'id',
+                    label_path: fullDs.label_path || 'name',
+                    cache_ttl: fullDs.cache_ttl || 300,
+                    preview_count: fullDs.preview_count || 5
+                };
+                
+                // Load tables and columns, then restore saved values
+                if (fullDs.type === 'database' && fullDs.connection) {
+                    await this.loadTablesForConnection();
+                    // Restore table after options are available
+                    this.formData.db_table = savedTable;
+                    
+                    if (savedTable) {
+                        await this.loadColumnsForTable();
+                        // Restore columns after options are available
+                        this.formData.value_column = savedValueCol;
+                        this.formData.label_column = savedLabelCol;
+                        this.formData.parent_column = savedParentCol;
+                        this.formData.order_column = savedOrderCol;
+                    }
+                }
+                
+                this.showEditModal = true;
+            } catch (error) {
+                showToast(error.message || 'Failed to load datasource details', 'error');
+            }
+        },
+        
+        async saveDatasource() {
+            this.saving = true;
+            try {
+                const data = { ...this.formData };
+                
+                // Clean up connection field
+                if (data.connection === '') {
+                    data.connection = null;
+                }
+                
+                let response;
+                if (this.showEditModal) {
+                    response = await api(`/api/admin/datasources/${data.id}/`, {
+                        method: 'PATCH',
+                        body: JSON.stringify(data)
+                    });
+                    showToast('Datasource updated successfully', 'success');
+                } else {
+                    response = await api('/api/admin/datasources/', {
+                        method: 'POST',
+                        body: JSON.stringify(data)
+                    });
+                    showToast('Datasource created successfully', 'success');
+                }
+                
+                this.closeModals();
+                await this.loadDatasources();
+            } catch (error) {
+                showToast(error.message || 'Failed to save datasource', 'error');
+            } finally {
+                this.saving = false;
+            }
+        },
+        
+        async testDatasource(ds) {
+            this.testingId = ds.id;
+            try {
+                const response = await api(`/api/admin/datasources/${ds.id}/test/`, {
+                    method: 'POST'
+                });
+                
+                const data = response.data;
+                
+                if (data?.success) {
+                    // Build detailed message
+                    let message = data.message || `Fetched ${data.record_count} records`;
+                    let toastType = 'success';
+                    
+                    // Check for errors or warnings
+                    if (data.has_errors) {
+                        toastType = 'error';
+                        message = `❌ CONFIGURATION ERROR\n\n`;
+                        
+                        if (data.errors && data.errors.length > 0) {
+                            message += `Errors:\n${data.errors.join('\n')}\n\n`;
+                        }
+                        
+                        message += `\nFix these issues in your datasource configuration.\n`;
+                        message += `Ensure your query returns 'value' and 'label' columns.`;
+                        
+                        // Show detailed alert
+                        alert(message);
+                        showToast('❌ Datasource test failed - see configuration errors', 'error');
+                        
+                        // Log to console for debugging
+                        console.error('Datasource Test Errors:', data.errors);
+                        if (data.sample && data.sample.length > 0) {
+                            console.error('Sample data:', data.sample);
+                        }
+                        
+                    } else if (data.has_warnings) {
+                        toastType = 'warning';
+                        
+                        let warningMsg = `⚠️ WARNINGS DETECTED\n\n`;
+                        if (data.warnings && data.warnings.length > 0) {
+                            warningMsg += `Warnings:\n${data.warnings.join('\n')}\n\n`;
+                        }
+                        warningMsg += `\nData may not display correctly in forms.`;
+                        
+                        // Show warning alert
+                        if (confirm(warningMsg + '\n\nPress OK to see sample data in console.')) {
+                            console.warn('Datasource Warnings:', data.warnings);
+                            console.warn('Sample data:', data.sample);
+                        }
+                        
+                        showToast(`⚠️ ${data.record_count} records fetched with warnings`, 'warning');
+                        
+                    } else {
+                        // Success with no issues
+                        showToast(`✅ ${data.record_count} records fetched successfully`, 'success');
+                        console.log('Sample data:', data.sample);
+                    }
+                } else {
+                    // Connection failed
+                    const errorMsg = data?.message || 'Test failed';
+                    alert(`❌ CONNECTION FAILED\n\n${errorMsg}`);
+                    showToast('Connection test failed', 'error');
+                    
+                    if (data?.errors && data.errors.length > 0) {
+                        console.error('Test errors:', data.errors);
+                    }
+                }
+            } catch (error) {
+                console.error('Test error:', error);
+                alert(`❌ TEST FAILED\n\n${error.message}`);
+                showToast('Test failed', 'error');
+            } finally {
+                this.testingId = null;
+            }
+        },
+        
+        async previewDatasource(ds) {
+            this.previewDatasourceName = ds.display_name || ds.name;
+            this.showPreviewModal = true;
+            this.loadingPreview = true;
+            this.previewError = null;
+            this.previewData = { options: [], total_count: 0, preview_count: 0, cached: false };
+            
+            try {
+                const response = await api(`/api/admin/datasources/${ds.id}/preview/`);
+                this.previewData = response.data || { options: [], total_count: 0, preview_count: 0, cached: false };
+            } catch (error) {
+                this.previewError = error.message || 'Failed to fetch preview';
+            } finally {
+                this.loadingPreview = false;
+            }
+        },
+        
+        deleteDatasource(ds) {
+            this.datasourceToDelete = ds;
+            this.showDeleteModal = true;
+        },
+        
+        async confirmDelete() {
+            if (!this.datasourceToDelete) return;
+            
+            this.deleting = true;
+            try {
+                await api(`/api/admin/datasources/${this.datasourceToDelete.id}/`, {
+                    method: 'DELETE'
+                });
+                
+                showToast('Datasource deleted successfully', 'success');
+                this.showDeleteModal = false;
+                this.datasourceToDelete = null;
+                await this.loadDatasources();
+            } catch (error) {
+                showToast(error.message || 'Failed to delete datasource', 'error');
+            } finally {
+                this.deleting = false;
+            }
+        },
+        
+        closeModals() {
+            this.showCreateModal = false;
+            this.showEditModal = false;
+            this.formData = this.getEmptyFormData();
+            this.availableTables = [];
+            this.availableColumns = [];
+            this.userSearch = '';
+            this.userSearchResults = [];
+            this.showUserDropdown = false;
+        },
+        
+        // ===== User Search Methods for Allowed Users =====
+        
+        async searchUsers() {
+            if (this.userSearch.length < 2) {
+                this.userSearchResults = [];
+                return;
+            }
+            
+            this.searchingUsers = true;
+            try {
+                const response = await api(`users/?search=${encodeURIComponent(this.userSearch)}`);
+                // Response format: { data: { results: [...users] } } from paginated endpoint
+                const allUsers = response.data?.results || response.data || response.results || [];
+                // Filter out already-selected users
+                this.userSearchResults = allUsers.filter(u => !this.formData.allowed_users.includes(u.id));
+            } catch (error) {
+                console.error('Failed to search users:', error);
+                this.userSearchResults = [];
+            } finally {
+                this.searchingUsers = false;
+            }
+        },
+        
+        addAllowedUser(user) {
+            if (!this.formData.allowed_users.includes(user.id)) {
+                this.formData.allowed_users.push(user.id);
+                this.userCache[user.id] = user;
+            }
+            this.userSearch = '';
+            this.userSearchResults = [];
+            this.showUserDropdown = false;
+        },
+        
+        removeAllowedUser(userId) {
+            this.formData.allowed_users = this.formData.allowed_users.filter(id => id !== userId);
+        },
+        
+        getAllowedUserName(userId) {
+            const user = this.userCache[userId];
+            if (user) {
+                return user.first_name ? `${user.first_name} ${user.last_name}` : user.username;
+            }
+            return `User #${userId}`;
+        }
+    };
+}
+</script>
+{% endblock %}
+

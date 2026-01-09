@@ -1,6 +1,7 @@
 # =============================================================================
 # Form Builder - Session Authentication Provider
-# Created: 2025-12-07
+# Updated: 2025-12-24
+# Changes: Added must_change_password flag in login response
 # Description: Django session-based authentication provider
 # =============================================================================
 """
@@ -82,6 +83,7 @@ class SessionAuthProvider(BaseAuthProvider):
             'provider': self.provider_name,
             'csrf_token': csrf_token,
             'session_id': request.session.session_key,
+            'must_change_password': user.must_change_password,
             'user': self.get_user_info(user),
         }
     

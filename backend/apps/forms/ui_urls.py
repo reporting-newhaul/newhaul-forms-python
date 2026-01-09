@@ -1,8 +1,10 @@
 # =============================================================================
 # Form Builder - UI URL Configuration
-# Updated: 2025-12-08
+# Updated: 2026-01-08
 # Description: URL routes for form builder UI pages
-# Changes: Added global analytics overview route
+# Changes: 
+# - Added form import/export admin page (2026-01-08)
+# - Added global analytics overview route (2025-12-08)
 # =============================================================================
 """
 URL configuration for form builder UI pages.
@@ -13,6 +15,7 @@ API endpoints are configured in urls.py.
 
 from django.urls import path
 from . import ui_views
+from . import import_export_views
 
 urlpatterns = [
     # Dashboard
@@ -20,6 +23,9 @@ urlpatterns = [
     
     # Analytics overview (all forms)
     path('analytics/', ui_views.analytics_overview, name='analytics-overview'),
+    
+    # Import/Export (Admin only)
+    path('admin/import-export/', import_export_views.FormImportExportView.as_view(), name='forms-import-export'),
     
     # Forms list
     path('forms/', ui_views.form_list, name='forms-list'),

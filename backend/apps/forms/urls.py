@@ -1,7 +1,7 @@
 # =============================================================================
 # Form Builder - Forms URLs
-# Updated: 2025-12-15
-# Description: URL patterns for forms, sections, questions, shares, versions, rules, webhooks, workflow, media uploads
+# Updated: 2026-01-07
+# Description: URL patterns for forms, sections, questions, shares, versions, rules, webhooks, database actions, workflow, media uploads
 # =============================================================================
 """
 URL patterns for form management endpoints.
@@ -13,6 +13,7 @@ Routes:
     /api/forms/{id}/versions/                - Version history
     /api/forms/{id}/rules/                   - Logic rules
     /api/forms/{id}/webhooks/                - Webhooks
+    /api/forms/{id}/database-actions/        - Database Actions
     /api/forms/{id}/workflow/                - Approval workflow
     /api/forms/{id}/workflow/steps/          - Workflow steps
     /api/sections/{id}/                      - Section detail
@@ -35,6 +36,7 @@ from .views import (
 )
 from apps.logic.views import LogicRuleViewSet
 from apps.webhooks.views import WebhookViewSet
+from apps.database_actions.views import FormDatabaseActionViewSet
 from apps.approvals.views import ApprovalWorkflowView, ApprovalStepViewSet
 
 # Main router for forms
@@ -48,6 +50,7 @@ forms_router.register('shares', FormShareViewSet, basename='form-shares')
 forms_router.register('versions', FormVersionViewSet, basename='form-versions')
 forms_router.register('rules', LogicRuleViewSet, basename='form-rules')
 forms_router.register('webhooks', WebhookViewSet, basename='form-webhooks')
+forms_router.register('database-actions', FormDatabaseActionViewSet, basename='form-database-actions')
 
 # Nested router for questions under sections
 sections_router = routers.NestedDefaultRouter(forms_router, 'sections', lookup='section')

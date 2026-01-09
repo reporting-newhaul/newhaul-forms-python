@@ -1,11 +1,25 @@
 # =============================================================================
 # Form Builder - Response Serializers
 # Created: 2025-12-07
-# Updated: 2025-12-15
+# Updated: 2025-12-29
 # Changes: 
+# - Added NotificationLogSerializer for viewing notification logs (2025-12-29)
+# - Conditional required validation via logic rules (2025-12-27)
+#   * REQUIRE action makes optional questions required
+#   * UNREQUIRE action makes required questions optional
+#   * Both base required and logic-based required are enforced
+# - Skip validation for hidden questions/sections (2025-12-27)
+#   * Evaluates logic rules to determine which questions are hidden
+#   * Respects is_visible property and show/hide logic rules
+#   * Hidden questions are not validated as required
+# - Added question_options and question_config to ResponseAnswerSerializer for response editing (2025-12-23)
+# - Added server-side validation for date restrictions (weekdays, weekends, specific days, custom list) (2025-12-22)
+#   * Specific days of week now supports multiple days (e.g., Mon, Wed, Fri)
+# - Added server-side validation for time min/max restrictions (2025-12-22)
+# - Added server-side validation for slider/scale min/max range (2025-12-22)
 # - Removed URL validation as QuestionType.URL doesn't exist in model
 # - Added matrix validation: required matrix questions validate all rows are answered (2025-12-15)
-# Description: Serializers for form responses, answers, and file uploads
+# Description: Serializers for form responses, answers, file uploads, and notification logs
 # =============================================================================
 """
 Serializers for response collection.
@@ -15,31 +29,73 @@ Provides serializers for:
 - Answer validation
 - File upload handling
 - Response retrieval
+- Notification logs
 """
 
 from rest_framework import serializers
 from django.utils import timezone
 
 from apps.users.serializers import UserMinimalSerializer
-from apps.forms.models import Form, Question, QuestionType
-from .models import FormResponse, ResponseAnswer, FileUpload, ResponseStatus
+from apps.forms.models import Form, Question, QuestionType, FormSection
+from apps.logic.models import evaluate_rules_for_form
+from .models import FormResponse, ResponseAnswer, FileUpload, ResponseStatus, NotificationLog, NotificationStatus
 
 
 class ResponseAnswerSerializer(serializers.ModelSerializer):
     """Serializer for response answers."""
     
-    question_id = serializers.IntegerField(write_only=True)
-    question_label = serializers.CharField(source='question.label', read_only=True)
-    question_type = serializers.CharField(source='question.type', read_only=True)
+    question_id = serializers.IntegerField(source='question.id', read_only=True, allow_null=True)
+    question_label = serializers.SerializerMethodField()
+    question_type = serializers.SerializerMethodField()
+    question_deleted = serializers.SerializerMethodField()
+    question_options = serializers.SerializerMethodField()
+    question_config = serializers.SerializerMethodField()
     display_value = serializers.CharField(read_only=True)
     
     class Meta:
         model = ResponseAnswer
         fields = [
             'id', 'question_id', 'question_label', 'question_type',
+            'question_deleted', 'question_options', 'question_config',
             'value', 'values', 'display_value', 'created_at'
         ]
         read_only_fields = ['id', 'created_at']
+    
+    def get_question_label(self, obj):
+        """Get label from question or stored value if question deleted."""
+        if obj.question:
+            return obj.question.label
+        return obj.question_label or 'Deleted Question'
+    
+    def get_question_type(self, obj):
+        """Get type from question or stored value if question deleted."""
+        if obj.question:
+            return obj.question.type
+        return obj.question_type or 'unknown'
+    
+    def get_question_deleted(self, obj):
+        """Indicate if the original question was deleted."""
+        return obj.question is None
+    
+    def get_question_options(self, obj):
+        """Get options for choice-type questions (for editing)."""
+        if obj.question and hasattr(obj.question, 'options'):
+            return [
+                {
+                    'id': opt.id, 
+                    'label': opt.label, 
+                    'value': opt.value or opt.label,
+                    'image_url': opt.image_url or None  # For image_choice questions
+                }
+                for opt in obj.question.options.all()
+            ]
+        return []
+    
+    def get_question_config(self, obj):
+        """Get question config for specialized rendering."""
+        if obj.question:
+            return obj.question.config or {}
+        return {}
 
 
 class ResponseAnswerCreateSerializer(serializers.Serializer):
@@ -120,14 +176,69 @@ class FormResponseSubmitSerializer(serializers.Serializer):
     resume_token = serializers.CharField(required=False, allow_blank=True)
     
     def validate_answers(self, answers):
-        """Validate all answers."""
+        """Validate all answers, respecting logic rules for hidden questions/sections."""
         form = self.context.get('form')
         
         if not form:
             raise serializers.ValidationError("Form not found")
         
-        # Get all questions for the form
-        questions = {q.id: q for q in Question.objects.filter(section__form=form)}
+        # Get all questions for the form with their sections
+        questions = {q.id: q for q in Question.objects.filter(section__form=form).select_related('section')}
+        sections = {s.id: s for s in FormSection.objects.filter(form=form)}
+        
+        # Build answers dict for logic evaluation (question_id -> value)
+        answers_dict = {}
+        for answer in answers:
+            q_id = answer.get('question_id')
+            value = answer.get('value') or answer.get('values')
+            if value:
+                answers_dict[q_id] = value
+        
+        # Evaluate logic rules to determine hidden questions/sections
+        logic_result = evaluate_rules_for_form(form, answers_dict)
+        hidden_questions = set(logic_result.get('hidden_questions', []))
+        shown_questions = set(logic_result.get('shown_questions', []))
+        hidden_sections = set(logic_result.get('hidden_sections', []))
+        shown_sections = set(logic_result.get('shown_sections', []))
+        required_by_logic = set(logic_result.get('required_questions', []))
+        optional_by_logic = set(logic_result.get('optional_questions', []))
+        
+        def is_question_required(question):
+            """Check if a question is required (base required OR logic required)."""
+            # Logic can make an optional question required
+            if question.id in required_by_logic:
+                return True
+            # Logic can make a required question optional
+            if question.id in optional_by_logic:
+                return False
+            # Fall back to base required setting
+            return question.required
+        
+        def is_question_hidden(question):
+            """Check if a question is hidden by initial state or logic."""
+            section = question.section
+            
+            # Check if section is hidden
+            section_initially_hidden = not section.is_visible
+            section_hidden_by_logic = section.id in hidden_sections
+            section_shown_by_logic = section.id in shown_sections
+            
+            if section_hidden_by_logic:
+                return True
+            if section_initially_hidden and not section_shown_by_logic:
+                return True
+            
+            # Check if question is hidden
+            question_initially_hidden = not question.is_visible
+            question_hidden_by_logic = question.id in hidden_questions
+            question_shown_by_logic = question.id in shown_questions
+            
+            if question_hidden_by_logic:
+                return True
+            if question_initially_hidden and not question_shown_by_logic:
+                return True
+            
+            return False
         
         # Validate each answer
         errors = []
@@ -139,14 +250,29 @@ class FormResponseSubmitSerializer(serializers.Serializer):
                 continue
             
             question = questions[question_id]
-            error = self._validate_answer(question, answer)
+            
+            # Skip validation for hidden questions
+            if is_question_hidden(question):
+                continue
+            
+            error = self._validate_answer(question, answer, is_question_required(question))
             if error:
                 errors.append(error)
         
-        # Check required questions
+        # Check required questions (skip hidden ones, respect logic-based requirements)
+        # Note: file_upload questions are validated separately since files are uploaded
+        # after the response is created (to get the response_id for folder structure)
         answer_question_ids = {a['question_id'] for a in answers}
         for q_id, question in questions.items():
-            if question.required and q_id not in answer_question_ids:
+            # Skip hidden questions
+            if is_question_hidden(question):
+                continue
+            
+            # Check if required (base required OR logic-based required)
+            if is_question_required(question) and q_id not in answer_question_ids:
+                # Skip file_upload - files are uploaded after response creation
+                if question.type == QuestionType.FILE_UPLOAD:
+                    continue
                 # Check if it's an input type question
                 if question.is_input_type:
                     errors.append(f"'{question.label}' is required")
@@ -156,19 +282,24 @@ class FormResponseSubmitSerializer(serializers.Serializer):
         
         return answers
     
-    def _validate_answer(self, question, answer):
+    def _validate_answer(self, question, answer, is_required=None):
         """
         Validate a single answer against question rules.
         
         @param question: Question model instance.
         @param answer: Answer data dict.
+        @param is_required: Whether the question is required (includes logic-based).
+                           If None, falls back to question.required.
         @return: Error message or None.
         """
         value = answer.get('value', '')
         values = answer.get('values', [])
         
+        # Determine if required (use passed value or fall back to base required)
+        required = is_required if is_required is not None else question.required
+        
         # Check required
-        if question.required:
+        if required:
             if not value and not values:
                 return f"'{question.label}' is required"
         
@@ -228,6 +359,131 @@ class FormResponseSubmitSerializer(serializers.Serializer):
                         return f"'{question.label}' requires all {total_rows} rows to be answered ({answered_rows} of {total_rows} completed)"
             except (json.JSONDecodeError, TypeError):
                 return f"'{question.label}' has invalid matrix data"
+        
+        # Date validation
+        if q_type == QuestionType.DATE and value:
+            from datetime import datetime
+            
+            try:
+                date_obj = datetime.strptime(value, '%Y-%m-%d').date()
+                
+                # Check min/max date
+                if 'min_date' in config and config['min_date']:
+                    min_date = datetime.strptime(config['min_date'], '%Y-%m-%d').date()
+                    if date_obj < min_date:
+                        return f"'{question.label}' must be {min_date.strftime('%B %d, %Y')} or later"
+                
+                if 'max_date' in config and config['max_date']:
+                    max_date = datetime.strptime(config['max_date'], '%Y-%m-%d').date()
+                    if date_obj > max_date:
+                        return f"'{question.label}' must be {max_date.strftime('%B %d, %Y')} or earlier"
+                
+                # Check date restrictions
+                restriction = config.get('date_restriction', '')
+                
+                if restriction == 'weekdays':
+                    if date_obj.weekday() >= 5:  # Saturday=5, Sunday=6
+                        return f"'{question.label}' must be a weekday (Monday-Friday)"
+                
+                elif restriction == 'weekends':
+                    if date_obj.weekday() < 5:
+                        return f"'{question.label}' must be a weekend day (Saturday-Sunday)"
+                
+                elif restriction == 'specific_day_of_week':
+                    allowed_days = config.get('allowed_days_of_week', [])
+                    if allowed_days:
+                        day_names = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+                        # Convert to list if single value
+                        if not isinstance(allowed_days, list):
+                            allowed_days = [allowed_days]
+                        
+                        # Convert allowed days to Python weekday format (0=Monday, 6=Sunday)
+                        allowed_weekdays = []
+                        for day in allowed_days:
+                            # Input: 0=Sunday, 1=Monday, ..., 6=Saturday
+                            # Python: 0=Monday, ..., 6=Sunday
+                            weekday = 6 if int(day) == 0 else int(day) - 1
+                            allowed_weekdays.append(weekday)
+                        
+                        if date_obj.weekday() not in allowed_weekdays:
+                            # Build readable error message
+                            day_labels = [day_names[wd] for wd in sorted(allowed_weekdays)]
+                            if len(day_labels) == 1:
+                                return f"'{question.label}' must be a {day_labels[0]}"
+                            elif len(day_labels) == 2:
+                                return f"'{question.label}' must be a {day_labels[0]} or {day_labels[1]}"
+                            else:
+                                last = day_labels.pop()
+                                return f"'{question.label}' must be a {', '.join(day_labels)}, or {last}"
+                
+                elif restriction == 'specific_day_of_month':
+                    allowed_days = config.get('allowed_days_of_month', '')
+                    if allowed_days:
+                        from calendar import monthrange
+                        days_list = [d.strip() for d in str(allowed_days).split(',')]
+                        last_day = monthrange(date_obj.year, date_obj.month)[1]
+                        
+                        is_allowed = False
+                        for day_str in days_list:
+                            if day_str == 'last' and date_obj.day == last_day:
+                                is_allowed = True
+                                break
+                            try:
+                                if int(day_str) == date_obj.day:
+                                    is_allowed = True
+                                    break
+                            except ValueError:
+                                continue
+                        
+                        if not is_allowed:
+                            return f"'{question.label}' must be on day(s) {allowed_days} of the month"
+                
+                elif restriction == 'custom_list':
+                    allowed_dates = config.get('allowed_dates', '')
+                    if allowed_dates:
+                        date_list = [d.strip() for d in str(allowed_dates).split(',')]
+                        if value not in date_list:
+                            return f"'{question.label}' is not an allowed date"
+                
+            except ValueError:
+                return f"'{question.label}' must be a valid date in YYYY-MM-DD format"
+        
+        # Time validation
+        if q_type == QuestionType.TIME and value:
+            from datetime import datetime
+            
+            try:
+                # Parse time value (HH:MM or HH:MM:SS)
+                time_parts = value.split(':')
+                if len(time_parts) >= 2:
+                    time_obj = datetime.strptime(':'.join(time_parts[:3]), '%H:%M:%S' if len(time_parts) == 3 else '%H:%M').time()
+                    
+                    # Check min/max time
+                    if 'min_time' in config and config['min_time']:
+                        min_parts = config['min_time'].split(':')
+                        min_time = datetime.strptime(':'.join(min_parts[:3]), '%H:%M:%S' if len(min_parts) == 3 else '%H:%M').time()
+                        if time_obj < min_time:
+                            return f"'{question.label}' must be {config['min_time']} or later"
+                    
+                    if 'max_time' in config and config['max_time']:
+                        max_parts = config['max_time'].split(':')
+                        max_time = datetime.strptime(':'.join(max_parts[:3]), '%H:%M:%S' if len(max_parts) == 3 else '%H:%M').time()
+                        if time_obj > max_time:
+                            return f"'{question.label}' must be {config['max_time']} or earlier"
+            except ValueError:
+                return f"'{question.label}' must be a valid time in HH:MM or HH:MM:SS format"
+        
+        # Slider/Scale validation (for min/max range)
+        if q_type == QuestionType.SLIDER and value:
+            try:
+                num = float(value)
+                min_val = config.get('min', 0)
+                max_val = config.get('max', 100)
+                
+                if num < min_val or num > max_val:
+                    return f"'{question.label}' must be between {min_val} and {max_val}"
+            except ValueError:
+                return f"'{question.label}' must be a valid number"
         
         return None
     
@@ -407,3 +663,76 @@ class FormResponseDraftSerializer(serializers.Serializer):
         if x_forwarded_for:
             return x_forwarded_for.split(',')[0].strip()
         return request.META.get('REMOTE_ADDR', '127.0.0.1')
+
+
+class NotificationLogSerializer(serializers.ModelSerializer):
+    """
+    Serializer for notification log entries.
+    
+    Provides read-only access to notification delivery history
+    for debugging and monitoring purposes.
+    """
+    
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    is_successful = serializers.BooleanField(read_only=True)
+    recipient_count = serializers.IntegerField(read_only=True)
+    form_title = serializers.CharField(source='form.title', read_only=True)
+    response_id = serializers.IntegerField(source='response.id', read_only=True)
+    
+    class Meta:
+        model = NotificationLog
+        fields = [
+            'id',
+            'form',
+            'form_title',
+            'response',
+            'response_id',
+            'notification_name',
+            'notification_event',
+            'status',
+            'status_display',
+            'is_successful',
+            'recipients',
+            'recipient_count',
+            'subject',
+            'from_email',
+            'reply_to',
+            'error_message',
+            'skip_reason',
+            'sent_at',
+            'retry_count',
+            'metadata',
+            'created_at',
+        ]
+        read_only_fields = fields
+
+
+class NotificationLogListSerializer(serializers.ModelSerializer):
+    """
+    Lightweight serializer for notification log listing.
+    
+    Excludes metadata and other large fields for performance.
+    """
+    
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    recipient_count = serializers.IntegerField(read_only=True)
+    response_id = serializers.IntegerField(source='response.id', read_only=True)
+    
+    class Meta:
+        model = NotificationLog
+        fields = [
+            'id',
+            'response_id',
+            'notification_name',
+            'notification_event',
+            'status',
+            'status_display',
+            'recipients',
+            'recipient_count',
+            'subject',
+            'error_message',
+            'skip_reason',
+            'sent_at',
+            'created_at',
+        ]
+        read_only_fields = fields

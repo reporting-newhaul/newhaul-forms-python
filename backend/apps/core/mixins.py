@@ -64,6 +64,24 @@ class SuccessResponseMixin:
         @return: Response object with 204 status.
         """
         return Response(status=status.HTTP_204_NO_CONTENT)
+    
+    def error_response(self, message, errors=None, status_code=status.HTTP_400_BAD_REQUEST):
+        """
+        Build an error response.
+        
+        @param message: Error message.
+        @param errors: Optional dict of field-level errors.
+        @param status_code: HTTP status code.
+        @return: Response object.
+        """
+        response_data = {
+            'success': False,
+            'message': message
+        }
+        if errors:
+            response_data['errors'] = errors
+        
+        return Response(response_data, status=status_code)
 
 
 class BulkOperationMixin:

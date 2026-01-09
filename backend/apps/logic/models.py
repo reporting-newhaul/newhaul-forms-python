@@ -1,6 +1,11 @@
 # =============================================================================
 # Form Builder - Logic Models
-# Updated: 2025-12-07
+# Updated: 2025-12-27
+# Changes:
+# - Added SHOW_SECTION and HIDE_SECTION logic actions for section visibility
+# - evaluate_rules_for_form now returns hidden_sections and shown_sections
+# - Changed JUMP_TO action from "Jump to Section" to "Jump to Question"
+# - evaluate_rules_for_form now returns jump_to_question instead of jump_to_section
 # Description: Models for conditional logic rules (show/hide, require, jump)
 # =============================================================================
 """
@@ -37,11 +42,13 @@ class LogicOperator(models.TextChoices):
 
 class LogicAction(models.TextChoices):
     """Actions to perform when conditions are met."""
-    SHOW = 'show', 'Show'
-    HIDE = 'hide', 'Hide'
+    SHOW = 'show', 'Show Question'
+    HIDE = 'hide', 'Hide Question'
+    SHOW_SECTION = 'show_section', 'Show Section'
+    HIDE_SECTION = 'hide_section', 'Hide Section'
     REQUIRE = 'require', 'Make Required'
     UNREQUIRE = 'unrequire', 'Make Optional'
-    JUMP_TO = 'jump_to', 'Jump to Section'
+    JUMP_TO = 'jump_to', 'Jump to Question'
     SKIP = 'skip', 'Skip Question'
     SET_VALUE = 'set_value', 'Set Value'
 
@@ -284,15 +291,17 @@ def evaluate_rules_for_form(form, answers: dict) -> dict:
         Dict with:
             - hidden_questions: List of question IDs to hide
             - required_questions: List of question IDs that became required
-            - jump_to_section: Section ID to jump to (or None)
+            - jump_to_question: Question ID to jump to (or None)
     """
     result = {
         'hidden_questions': [],
         'shown_questions': [],
+        'hidden_sections': [],
+        'shown_sections': [],
         'required_questions': [],
         'optional_questions': [],
         'skip_questions': [],
-        'jump_to_section': None,
+        'jump_to_question': None,
         'set_values': {}
     }
     
@@ -309,6 +318,12 @@ def evaluate_rules_for_form(form, answers: dict) -> dict:
             elif rule.action == LogicAction.SHOW and rule.target_question:
                 result['shown_questions'].append(rule.target_question.id)
             
+            elif rule.action == LogicAction.HIDE_SECTION and rule.target_section:
+                result['hidden_sections'].append(rule.target_section.id)
+            
+            elif rule.action == LogicAction.SHOW_SECTION and rule.target_section:
+                result['shown_sections'].append(rule.target_section.id)
+            
             elif rule.action == LogicAction.REQUIRE and rule.target_question:
                 result['required_questions'].append(rule.target_question.id)
             
@@ -318,8 +333,8 @@ def evaluate_rules_for_form(form, answers: dict) -> dict:
             elif rule.action == LogicAction.SKIP and rule.target_question:
                 result['skip_questions'].append(rule.target_question.id)
             
-            elif rule.action == LogicAction.JUMP_TO and rule.target_section:
-                result['jump_to_section'] = rule.target_section.id
+            elif rule.action == LogicAction.JUMP_TO and rule.target_question:
+                result['jump_to_question'] = rule.target_question.id
             
             elif rule.action == LogicAction.SET_VALUE and rule.target_question:
                 result['set_values'][rule.target_question.id] = rule.action_value.get('value')

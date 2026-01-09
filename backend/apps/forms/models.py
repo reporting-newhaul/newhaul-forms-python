@@ -1,12 +1,19 @@
 # =============================================================================
 # Form Builder - Form Models
 # Created: 2025-12-07
-# Updated: 2025-12-15
+# Updated: 2025-12-29
 # Description: Models for forms, sections, questions, options, shares, versions
 # Changes: 
+# - Added confirmation_config JSONField for submission confirmations (2025-12-29)
+# - Added settings JSONField for form-level settings like default email config (2025-12-29)
+# - Added notification_config JSONField for email notification settings (2025-12-29)
+#   * Supports multiple notifications per form with conditional logic
+#   * Configurable send-to options: static email, form field, routing rules
 # - Made QuestionOption.label field optional (blank=True) for image_choice
 # - Changed QuestionOption.image_url from URLField to CharField to accept relative paths
 # - Made QuestionOption.image_url nullable (null=True) for non-image_choice questions
+# - Added INPUT_TABLE question type for Excel-like table input fields
+# - Added DATE and TIME question types with native HTML5 picker support
 # =============================================================================
 """
 Form models for the Form Builder application.
@@ -56,6 +63,8 @@ class QuestionType(models.TextChoices):
     NUMBER = 'number', 'Number'
     EMAIL = 'email', 'Email'
     PHONE = 'phone', 'Phone'
+    DATE = 'date', 'Date'
+    TIME = 'time', 'Time'
     
     # Selection Types
     RADIO = 'radio', 'Radio (Single Choice)'
@@ -71,6 +80,7 @@ class QuestionType(models.TextChoices):
     GEOLOCATION = 'geolocation', 'Geolocation'
     FILE_UPLOAD = 'file_upload', 'File Upload'
     MATRIX = 'matrix', 'Matrix/Rating Grid'
+    INPUT_TABLE = 'input_table', 'Input Table'
     
     # Content Blocks (non-input)
     SECTION_HEADER = 'section_header', 'Section Header'
@@ -168,6 +178,25 @@ class Form(TimeStampedModel):
         default=dict,
         blank=True,
         help_text='Thank you screen configuration'
+    )
+    track_question_timing = models.BooleanField(
+        default=False,
+        help_text='Track time spent on each question (only works in conversational/hybrid mode)'
+    )
+    notification_config = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Email notification configurations (multiple notifications with conditional logic)'
+    )
+    confirmation_config = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Form submission confirmation configurations (message, page redirect, or URL redirect)'
+    )
+    settings = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='Form settings including default email configuration'
     )
     
     class Meta:

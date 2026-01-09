@@ -10,7 +10,7 @@
 {% block page_title %}System Settings{% endblock %}
 
 {% block content %}
-<div x-data="settingsPage()" x-init="loadSettings()">
+<div x-data="settingsPage()" x-init="init()">
     <!-- Loading state -->
     <div x-show="loading" x-cloak class="flex items-center justify-center py-12">
         <div class="flex items-center gap-3">
@@ -155,7 +155,124 @@
                 </div>
             </div>
 
-            <!-- Save Button -->
+            <!-- Email Notification Defaults -->
+            <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
+                <h2 class="text-lg font-semibold text-gray-900 mb-4">Email Notification Defaults</h2>
+                <p class="text-sm text-gray-500 mb-4">
+                    Default sender information used when form notifications don't specify their own.
+                </p>
+                
+                <div class="space-y-4">
+                    <div>
+                        <label for="default_from_name" class="block text-sm font-medium text-gray-700 mb-1">
+                            Default From Name
+                        </label>
+                        <input type="text" 
+                               id="default_from_name" 
+                               x-model="settings.default_from_name"
+                               placeholder="e.g., Form Builder"
+                               class="block w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-primary-500 focus:border-primary-500 sm:text-sm">
+                        <p class="mt-1 text-sm text-gray-500">
+                            The sender name that appears in notification emails
+                        </p>
+                    </div>
+                    
+                    <div>
+                        <label for="default_from_email" class="block text-sm font-medium text-gray-700 mb-1">
+                            Default From Email
+                        </label>
+                        <input type="email" 
+                               id="default_from_email" 
+                               x-model="settings.default_from_email"
+                               placeholder="e.g., noreply@example.com"
+                               class="block w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-primary-500 focus:border-primary-500 sm:text-sm">
+                        <p class="mt-1 text-sm text-gray-500">
+                            The email address notifications are sent from. Leave blank to use system default.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </form>
+
+        <!-- Default Background Images Section -->
+        <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-6 mt-6">
+            <div class="flex items-center justify-between mb-4">
+                <div>
+                    <h2 class="text-lg font-semibold text-gray-900">Default Background Images</h2>
+                    <p class="text-sm text-gray-500 mt-1">
+                        Upload background images that will be available to all form designers
+                    </p>
+                </div>
+                <button @click="showUploadModal = true" 
+                        type="button"
+                        class="px-4 py-2 text-sm font-medium text-white bg-primary-600 border border-transparent rounded-lg hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500">
+                    <span class="flex items-center gap-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+                        </svg>
+                        Upload Image
+                    </span>
+                </button>
+            </div>
+
+            <!-- Loading state -->
+            <div x-show="loadingImages" class="flex items-center justify-center py-8">
+                <svg class="animate-spin h-8 w-8 text-primary-600" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                </svg>
+            </div>
+
+            <!-- Images Grid -->
+            <div x-show="!loadingImages && backgroundImages.length > 0" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                <template x-for="image in backgroundImages" :key="image.id">
+                    <div class="relative group border-2 rounded-lg overflow-hidden hover:border-primary-500 transition-colors"
+                         :class="image.is_active ? 'border-gray-200' : 'border-gray-300 opacity-50'">
+                        <img :src="image.preview_url" 
+                             :alt="image.name" 
+                             class="w-full h-40 object-cover">
+                        
+                        <div class="absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-50 transition-all flex items-center justify-center opacity-0 group-hover:opacity-100">
+                            <div class="flex gap-2">
+                                <button @click="toggleImageActive(image)" 
+                                        type="button"
+                                        :title="image.is_active ? 'Deactivate' : 'Activate'"
+                                        class="p-2 bg-white rounded-lg hover:bg-gray-100">
+                                    <svg class="w-5 h-5" :class="image.is_active ? 'text-green-600' : 'text-gray-400'" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" x-show="image.is_active"/>
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" x-show="!image.is_active"/>
+                                    </svg>
+                                </button>
+                                <button @click="deleteImage(image)" 
+                                        type="button"
+                                        title="Delete"
+                                        class="p-2 bg-white rounded-lg hover:bg-red-50">
+                                    <svg class="w-5 h-5 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                                    </svg>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <div class="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black to-transparent p-2">
+                            <p class="text-xs text-white font-medium truncate" x-text="image.name"></p>
+                        </div>
+                    </div>
+                </template>
+            </div>
+
+            <!-- Empty state -->
+            <div x-show="!loadingImages && backgroundImages.length === 0" class="text-center py-12">
+                <svg class="mx-auto h-12 w-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                </svg>
+                <p class="mt-2 text-sm text-gray-500">No default background images yet</p>
+                <p class="text-xs text-gray-400 mt-1">Upload images to make them available in the form builder</p>
+            </div>
+        </div>
+
+        <!-- Settings Save Button (moved outside form) -->
+        <form @submit.prevent="saveSettings()" class="mt-6">
             <div class="flex justify-end gap-3">
                 <button type="button" 
                         @click="loadSettings()"
@@ -177,6 +294,91 @@
             </div>
         </form>
     </div>
+
+    <!-- Upload Modal -->
+    <div x-show="showUploadModal" 
+         x-cloak
+         class="fixed inset-0 z-50 overflow-y-auto" 
+         @click.self="showUploadModal = false">
+        <div class="flex items-center justify-center min-h-screen px-4">
+            <div class="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity"></div>
+            
+            <div class="relative bg-white rounded-lg shadow-xl max-w-md w-full p-6">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-lg font-semibold text-gray-900">Upload Background Image</h3>
+                    <button @click="showUploadModal = false" class="text-gray-400 hover:text-gray-600">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                        </svg>
+                    </button>
+                </div>
+
+                <form @submit.prevent="uploadBackgroundImage()">
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">
+                                Image Name
+                            </label>
+                            <input type="text" 
+                                   x-model="uploadForm.name"
+                                   required
+                                   placeholder="e.g., Ocean Sunset"
+                                   class="block w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500 sm:text-sm">
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">
+                                Image File
+                            </label>
+                            <input type="file" 
+                                   @change="handleFileSelect($event)"
+                                   accept="image/*"
+                                   required
+                                   class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100">
+                            <p class="mt-1 text-xs text-gray-500">PNG, JPG, GIF, or WebP up to 10MB</p>
+                        </div>
+
+                        <!-- Image Preview -->
+                        <div x-show="uploadPreview" class="mt-3">
+                            <img :src="uploadPreview" 
+                                 alt="Preview" 
+                                 class="w-full h-48 object-cover rounded-lg border border-gray-300">
+                        </div>
+
+                        <div class="flex items-center">
+                            <input type="checkbox" 
+                                   x-model="uploadForm.is_active"
+                                   id="upload_is_active"
+                                   class="w-4 h-4 text-primary-600 border-gray-300 rounded focus:ring-primary-500">
+                            <label for="upload_is_active" class="ml-2 text-sm text-gray-700">
+                                Make available immediately
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="flex justify-end gap-3 mt-6">
+                        <button type="button" 
+                                @click="showUploadModal = false"
+                                class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50">
+                            Cancel
+                        </button>
+                        <button type="submit" 
+                                :disabled="uploading"
+                                class="px-4 py-2 text-sm font-medium text-white bg-primary-600 border border-transparent rounded-lg hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed">
+                            <span x-show="!uploading">Upload</span>
+                            <span x-show="uploading" class="flex items-center gap-2">
+                                <svg class="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24">
+                                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                                </svg>
+                                Uploading...
+                            </span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
 </div>
 
 <script>
@@ -193,7 +395,27 @@ function settingsPage() {
             site_description: '',
             max_file_upload_size: 10,
             allowed_file_types: '',
-            session_timeout: 1440
+            session_timeout: 1440,
+            default_from_name: '',
+            default_from_email: ''
+        },
+        
+        // Background images management
+        backgroundImages: [],
+        loadingImages: false,
+        showUploadModal: false,
+        uploading: false,
+        uploadForm: {
+            name: '',
+            image: null,
+            is_active: true,
+            sort_order: 0
+        },
+        uploadPreview: null,
+        
+        async init() {
+            await this.loadSettings();
+            await this.loadBackgroundImages();
         },
         
         async loadSettings() {
@@ -253,6 +475,156 @@ function settingsPage() {
                 this.errorMessage = err.message;
             } finally {
                 this.saving = false;
+            }
+        },
+        
+        async loadBackgroundImages() {
+            this.loadingImages = true;
+            
+            try {
+                const response = await fetch('/api/settings/background-images/', {
+                    headers: {
+                        'Authorization': `Bearer ${sessionStorage.getItem('access_token') || ''}`,
+                        'Content-Type': 'application/json'
+                    },
+                    credentials: 'include'
+                });
+                
+                if (!response.ok) {
+                    throw new Error('Failed to load background images');
+                }
+                
+                const data = await response.json();
+                if (data.success && data.data) {
+                    this.backgroundImages = data.data;
+                }
+            } catch (err) {
+                console.error('Error loading background images:', err);
+            } finally {
+                this.loadingImages = false;
+            }
+        },
+        
+        handleFileSelect(event) {
+            const file = event.target.files[0];
+            if (file) {
+                this.uploadForm.image = file;
+                
+                // Create preview
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    this.uploadPreview = e.target.result;
+                };
+                reader.readAsDataURL(file);
+            }
+        },
+        
+        async uploadBackgroundImage() {
+            if (!this.uploadForm.image || !this.uploadForm.name) {
+                return;
+            }
+            
+            this.uploading = true;
+            
+            try {
+                const formData = new FormData();
+                formData.append('name', this.uploadForm.name);
+                formData.append('image', this.uploadForm.image);
+                formData.append('is_active', this.uploadForm.is_active);
+                formData.append('sort_order', this.uploadForm.sort_order);
+                
+                const response = await fetch('/api/settings/background-images/', {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${sessionStorage.getItem('access_token') || ''}`,
+                        'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content
+                    },
+                    credentials: 'include',
+                    body: formData
+                });
+                
+                const data = await response.json();
+                
+                if (!response.ok) {
+                    throw new Error(data.error?.message || 'Failed to upload image');
+                }
+                
+                this.successMessage = 'Background image uploaded successfully!';
+                setTimeout(() => { this.successMessage = null; }, 3000);
+                
+                // Reset form and close modal
+                this.uploadForm = {
+                    name: '',
+                    image: null,
+                    is_active: true,
+                    sort_order: 0
+                };
+                this.uploadPreview = null;
+                this.showUploadModal = false;
+                
+                // Reload images
+                await this.loadBackgroundImages();
+            } catch (err) {
+                this.errorMessage = err.message;
+            } finally {
+                this.uploading = false;
+            }
+        },
+        
+        async toggleImageActive(image) {
+            try {
+                const response = await fetch(`/api/settings/background-images/${image.id}/`, {
+                    method: 'PATCH',
+                    headers: {
+                        'Authorization': `Bearer ${sessionStorage.getItem('access_token') || ''}`,
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content
+                    },
+                    credentials: 'include',
+                    body: JSON.stringify({
+                        is_active: !image.is_active
+                    })
+                });
+                
+                if (!response.ok) {
+                    throw new Error('Failed to update image');
+                }
+                
+                // Update local state
+                image.is_active = !image.is_active;
+                this.successMessage = `Image ${image.is_active ? 'activated' : 'deactivated'}`;
+                setTimeout(() => { this.successMessage = null; }, 2000);
+            } catch (err) {
+                this.errorMessage = err.message;
+            }
+        },
+        
+        async deleteImage(image) {
+            if (!confirm(`Delete "${image.name}"? This action cannot be undone.`)) {
+                return;
+            }
+            
+            try {
+                const response = await fetch(`/api/settings/background-images/${image.id}/`, {
+                    method: 'DELETE',
+                    headers: {
+                        'Authorization': `Bearer ${sessionStorage.getItem('access_token') || ''}`,
+                        'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content
+                    },
+                    credentials: 'include'
+                });
+                
+                if (!response.ok) {
+                    throw new Error('Failed to delete image');
+                }
+                
+                this.successMessage = 'Image deleted successfully';
+                setTimeout(() => { this.successMessage = null; }, 2000);
+                
+                // Reload images
+                await this.loadBackgroundImages();
+            } catch (err) {
+                this.errorMessage = err.message;
             }
         }
     };

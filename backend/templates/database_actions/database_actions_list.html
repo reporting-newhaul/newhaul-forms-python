@@ -1,0 +1,741 @@
+<!-- =============================================================================
+     Form Builder - Database Actions Management
+     Created: 2026-01-07
+     Updated: 2026-01-08
+     Description: Admin page for managing database actions (INSERT/UPDATE/UPSERT/BULK)
+     Changes:
+     - Fixed dropdown reactivity issues (2026-01-08)
+       * Replaced x-model with explicit :value, @input, and :selected bindings
+       * Database column dropdowns now properly show selected values when editing
+     - WHERE conditions now use label only - form field mapping in builder
+============================================================================= -->
+{% extends 'base.html' %}
+
+{% block title %}Database Actions - Form Builder{% endblock %}
+{% block page_title %}Database Actions{% endblock %}
+
+{% block header_actions %}
+<button @click="$dispatch('open-create-action')" 
+        class="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors">
+    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+    </svg>
+    Add Database Action
+</button>
+{% endblock %}
+
+{% block content %}
+<div x-data="databaseActionsManager()" x-init="init()" @open-create-action.window="showCreateModal = true">
+    
+    <!-- Loading State -->
+    <div x-show="loading" class="flex items-center justify-center py-12">
+        <div class="flex items-center gap-3 text-gray-500">
+            <svg class="animate-spin h-6 w-6" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <span>Loading actions...</span>
+        </div>
+    </div>
+    
+    <!-- Empty State -->
+    <div x-show="!loading && actions.length === 0" class="text-center py-12 bg-white rounded-xl border border-gray-200">
+        <svg class="mx-auto h-16 w-16 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" 
+                  d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"/>
+        </svg>
+        <h3 class="mt-4 text-lg font-medium text-gray-900">No Database Actions</h3>
+        <p class="mt-2 text-sm text-gray-500">Get started by creating your first database action.</p>
+        <button @click="showCreateModal = true" 
+                class="mt-4 inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+            </svg>
+            Add Database Action
+        </button>
+    </div>
+    
+    <!-- Actions List -->
+    <div x-show="!loading && actions.length > 0" class="bg-white rounded-xl border border-gray-200 overflow-hidden">
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-gray-200">
+                <thead class="bg-gray-50">
+                    <tr>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Name</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Operation</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Table</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Connection</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Forms</th>
+                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                    </tr>
+                </thead>
+                <tbody class="bg-white divide-y divide-gray-200">
+                    <template x-for="action in actions" :key="action.id">
+                        <tr class="hover:bg-gray-50">
+                            <td class="px-6 py-4 whitespace-nowrap">
+                                <div class="text-sm font-medium text-gray-900" x-text="action.name"></div>
+                                <div class="text-xs text-gray-500" x-text="action.description" x-show="action.description"></div>
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap">
+                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
+                                      :class="{
+                                          'bg-blue-100 text-blue-800': action.operation_type === 'INSERT',
+                                          'bg-purple-100 text-purple-800': action.operation_type === 'UPDATE',
+                                          'bg-indigo-100 text-indigo-800': action.operation_type === 'UPSERT',
+                                          'bg-green-100 text-green-800': action.operation_type === 'BULK_INSERT'
+                                      }"
+                                      x-text="action.operation_type"></span>
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 font-mono" x-text="action.target_table"></td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500" x-text="action.datasource_name"></td>
+                            <td class="px-6 py-4 whitespace-nowrap">
+                                <template x-if="action.is_active">
+                                    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
+                                        <span class="w-2 h-2 rounded-full bg-green-500"></span>
+                                        Active
+                                    </span>
+                                </template>
+                                <template x-if="!action.is_active">
+                                    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800">
+                                        <span class="w-2 h-2 rounded-full bg-gray-400"></span>
+                                        Inactive
+                                    </span>
+                                </template>
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                <span x-text="action.form_count || 0"></span> form(s)
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                                <div class="flex items-center justify-end gap-2">
+                                    <button @click="testAction(action)" 
+                                            class="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                                            title="Test Action">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+                                        </svg>
+                                    </button>
+                                    <button @click="editAction(action)" 
+                                            class="p-1.5 text-gray-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors"
+                                            title="Edit">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
+                                        </svg>
+                                    </button>
+                                    <button @click="duplicateAction(action)" 
+                                            class="p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+                                            title="Duplicate">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                                        </svg>
+                                    </button>
+                                    <button @click="deleteAction(action)" 
+                                            class="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                                            title="Delete">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                                        </svg>
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                    </template>
+                </tbody>
+            </table>
+        </div>
+    </div>
+    
+    <!-- Create/Edit Modal -->
+    <div x-show="showCreateModal || showEditModal" 
+         x-cloak
+         class="fixed inset-0 z-50 overflow-y-auto"
+         @keydown.escape.window="closeModal()">
+        <div class="flex items-center justify-center min-h-screen px-4 pt-4 pb-20 text-center sm:block sm:p-0">
+            <!-- Backdrop -->
+            <div class="fixed inset-0 transition-opacity bg-gray-500 bg-opacity-75" 
+                 @click="closeModal()"></div>
+            
+            <!-- Modal Panel -->
+            <div class="inline-block align-bottom bg-white rounded-lg text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-4xl sm:w-full">
+                <!-- Header -->
+                <div class="bg-white px-6 py-4 border-b border-gray-200">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-lg font-medium text-gray-900" x-text="showEditModal ? 'Edit Database Action' : 'Create Database Action'"></h3>
+                        <button @click="closeModal()" class="text-gray-400 hover:text-gray-500">
+                            <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+                
+                <!-- Body -->
+                <div class="bg-white px-6 py-4 max-h-[70vh] overflow-y-auto">
+                    <form @submit.prevent="saveAction()">
+                        <!-- Basic Info -->
+                        <div class="space-y-4 mb-6">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Name *</label>
+                                <input type="text" x-model="formData.name" required
+                                       class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                                       placeholder="e.g., Create User Record">
+                            </div>
+                            
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Description</label>
+                                <textarea x-model="formData.description" rows="2"
+                                          class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                                          placeholder="What does this action do?"></textarea>
+                            </div>
+                            
+                            <div class="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">Database Connection *</label>
+                                    <select :value="formData.datasource"
+                                            @input="formData.datasource = parseInt($event.target.value) || ''; onDatasourceChange()"
+                                            required
+                                            class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent">
+                                        <option value="">Select connection...</option>
+                                        <template x-for="conn in connections" :key="conn.id">
+                                            <option :value="conn.id"
+                                                    :selected="formData.datasource === conn.id"
+                                                    x-text="conn.name"></option>
+                                        </template>
+                                    </select>
+                                </div>
+                                
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">Operation Type *</label>
+                                    <select :value="formData.operation_type"
+                                            @input="formData.operation_type = $event.target.value"
+                                            required
+                                            class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent">
+                                        <option value="INSERT" :selected="formData.operation_type === 'INSERT'">INSERT - Add new record</option>
+                                        <option value="UPDATE" :selected="formData.operation_type === 'UPDATE'">UPDATE - Modify existing</option>
+                                        <option value="UPSERT" :selected="formData.operation_type === 'UPSERT'">UPSERT - Insert or update</option>
+                                        <option value="BULK_INSERT" :selected="formData.operation_type === 'BULK_INSERT'">BULK INSERT - Mass import</option>
+                                    </select>
+                                </div>
+                            </div>
+                            
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Target Table *</label>
+                                <select :value="formData.target_table"
+                                        @input="formData.target_table = $event.target.value; onTableChange()"
+                                        required
+                                        :disabled="!formData.datasource || loadingTables"
+                                        class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent font-mono disabled:bg-gray-50 disabled:text-gray-500">
+                                    <template x-if="!formData.datasource">
+                                        <option value="">Select a connection first...</option>
+                                    </template>
+                                    <template x-if="formData.datasource && loadingTables">
+                                        <option value="">Loading tables...</option>
+                                    </template>
+                                    <template x-if="formData.datasource && !loadingTables && tables.length === 0">
+                                        <option value="">No tables found</option>
+                                    </template>
+                                    <template x-if="formData.datasource && !loadingTables && tables.length > 0">
+                                        <option value="">Select table...</option>
+                                    </template>
+                                    <template x-for="table in tables" :key="table">
+                                        <option :value="table"
+                                                :selected="formData.target_table === table"
+                                                x-text="table"></option>
+                                    </template>
+                                </select>
+                            </div>
+                        </div>
+                        
+                        <!-- Database Columns Configuration -->
+                        <div class="mb-6">
+                            <div class="flex items-center justify-between mb-3">
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700">Database Columns *</label>
+                                    <p class="text-xs text-gray-500 mt-1">Select which columns will receive data. Form field mapping happens in the form builder.</p>
+                                </div>
+                                <button type="button" @click="addFieldMapping()" 
+                                        :disabled="!formData.target_table || loadingColumns"
+                                        class="text-sm text-primary-600 hover:text-primary-700 font-medium disabled:text-gray-400 disabled:cursor-not-allowed">
+                                    + Add Column
+                                </button>
+                            </div>
+                            
+                            <div class="space-y-3">
+                                <template x-for="(mapping, index) in formData.field_mappings" :key="index">
+                                    <div class="flex items-start gap-3 p-3 bg-gray-50 rounded-lg">
+                                        <div class="flex-1 grid grid-cols-2 gap-3">
+                                            <input type="text" 
+                                                   :value="formData.field_mappings[index].form_field"
+                                                   @input="formData.field_mappings[index].form_field = $event.target.value"
+                                                   placeholder="Label/description (optional)"
+                                                   class="px-3 py-2 border border-gray-300 rounded-lg text-sm">
+                                            <select :value="formData.field_mappings[index].db_column"
+                                                    @input="formData.field_mappings[index].db_column = $event.target.value"
+                                                    required
+                                                    :disabled="!formData.target_table || loadingColumns"
+                                                    class="px-3 py-2 border border-gray-300 rounded-lg text-sm font-mono disabled:bg-gray-50 disabled:text-gray-500">
+                                                <template x-if="!formData.target_table">
+                                                    <option value="">Select table first...</option>
+                                                </template>
+                                                <template x-if="formData.target_table && loadingColumns">
+                                                    <option value="">Loading columns...</option>
+                                                </template>
+                                                <template x-if="formData.target_table && !loadingColumns && columns.length === 0">
+                                                    <option value="">No columns found</option>
+                                                </template>
+                                                <template x-if="formData.target_table && !loadingColumns && columns.length > 0">
+                                                    <option value="">Select column...</option>
+                                                </template>
+                                                <template x-for="column in columns" :key="column.name">
+                                                    <option :value="column.name" 
+                                                            :selected="formData.field_mappings[index].db_column === column.name"
+                                                            x-text="`${column.name} (${column.type})`"></option>
+                                                </template>
+                                            </select>
+                                        </div>
+                                        <button type="button" @click="formData.field_mappings.splice(index, 1)"
+                                                class="p-2 text-gray-400 hover:text-red-600 transition-colors">
+                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                                            </svg>
+                                        </button>
+                                    </div>
+                                </template>
+                                
+                                <div x-show="formData.field_mappings.length === 0" 
+                                     class="text-sm text-gray-500 text-center py-4 border-2 border-dashed border-gray-300 rounded-lg">
+                                    No columns configured yet. Click "Add Column" to get started.
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- WHERE Conditions (for UPDATE/UPSERT only) -->
+                        <div x-show="formData.operation_type === 'UPDATE' || formData.operation_type === 'UPSERT'" class="mb-6">
+                            <div class="flex items-center justify-between mb-3">
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700">WHERE Conditions *</label>
+                                    <p class="text-xs text-gray-500 mt-1">Specify which rows to update. Form field values will be used at runtime.</p>
+                                </div>
+                                <button type="button" @click="addWhereCondition()" 
+                                        :disabled="!formData.target_table || loadingColumns"
+                                        class="text-sm text-primary-600 hover:text-primary-700 font-medium disabled:text-gray-400 disabled:cursor-not-allowed">
+                                    + Add Condition
+                                </button>
+                            </div>
+                            
+                            <div class="space-y-3">
+                                <template x-for="(condition, index) in formData.where_conditions" :key="index">
+                                    <div class="flex items-start gap-3 p-3 bg-yellow-50 rounded-lg border border-yellow-200">
+                                        <div class="flex-1 grid grid-cols-3 gap-3 items-center">
+                                            <div>
+                                                <label class="block text-xs font-medium text-gray-700 mb-1">Database Column</label>
+                                                <select :value="formData.where_conditions[index].column"
+                                                        @input="formData.where_conditions[index].column = $event.target.value"
+                                                        required
+                                                        :disabled="!formData.target_table || loadingColumns"
+                                                        class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm font-mono">
+                                                    <option value="">Select column...</option>
+                                                    <template x-for="column in columns" :key="column.name">
+                                                        <option :value="column.name"
+                                                                :selected="formData.where_conditions[index].column === column.name"
+                                                                x-text="`${column.name} (${column.type})`"></option>
+                                                    </template>
+                                                </select>
+                                            </div>
+                                            
+                                            <div>
+                                                <label class="block text-xs font-medium text-gray-700 mb-1">Operator</label>
+                                                <select :value="formData.where_conditions[index].operator"
+                                                        @input="formData.where_conditions[index].operator = $event.target.value"
+                                                        required
+                                                        class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
+                                                    <option value="=" :selected="formData.where_conditions[index].operator === '='">=</option>
+                                                    <option value="!=" :selected="formData.where_conditions[index].operator === '!='">!=</option>
+                                                    <option value=">" :selected="formData.where_conditions[index].operator === '>'">></option>
+                                                    <option value=">=" :selected="formData.where_conditions[index].operator === '>='">>=</option>
+                                                    <option value="<" :selected="formData.where_conditions[index].operator === '<'"><</option>
+                                                    <option value="<=" :selected="formData.where_conditions[index].operator === '<='"><=</option>
+                                                    <option value="IN" :selected="formData.where_conditions[index].operator === 'IN'">IN</option>
+                                                    <option value="LIKE" :selected="formData.where_conditions[index].operator === 'LIKE'">LIKE</option>
+                                                </select>
+                                            </div>
+                                            
+                                            <div>
+                                                <label class="block text-xs font-medium text-gray-700 mb-1">Label (optional)</label>
+                                                <input type="text" 
+                                                       :value="formData.where_conditions[index].field"
+                                                       @input="formData.where_conditions[index].field = $event.target.value"
+                                                       placeholder="e.g., User ID"
+                                                       class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
+                                            </div>
+                                        </div>
+                                        <button type="button" @click="formData.where_conditions.splice(index, 1)"
+                                                class="p-2 text-gray-400 hover:text-red-600 transition-colors mt-6">
+                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                                            </svg>
+                                        </button>
+                                    </div>
+                                </template>
+                                
+                                <div x-show="formData.where_conditions.length === 0 && (formData.operation_type === 'UPDATE' || formData.operation_type === 'UPSERT')" 
+                                     class="text-sm text-red-500 text-center py-4 border-2 border-dashed border-red-300 rounded-lg bg-red-50">
+                                    ⚠ At least one WHERE condition is required for UPDATE/UPSERT operations
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- Status -->
+                        <div class="mb-6">
+                            <label class="flex items-center gap-2 cursor-pointer">
+                                <input type="checkbox" x-model="formData.is_active" 
+                                       class="w-4 h-4 text-primary-600 border-gray-300 rounded focus:ring-primary-500">
+                                <span class="text-sm font-medium text-gray-700">Active</span>
+                            </label>
+                        </div>
+                        
+                        <!-- Footer -->
+                        <div class="flex items-center justify-end gap-3 pt-4 border-t border-gray-200">
+                            <button type="button" @click="closeModal()" 
+                                    class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50">
+                                Cancel
+                            </button>
+                            <button type="submit" :disabled="saving"
+                                    class="px-4 py-2 text-sm font-medium text-white bg-primary-600 rounded-lg hover:bg-primary-700 disabled:opacity-50">
+                                <span x-show="!saving" x-text="showEditModal ? 'Update Action' : 'Create Action'"></span>
+                                <span x-show="saving">Saving...</span>
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Test Modal -->
+    <div x-show="showTestModal" 
+         x-cloak
+         class="fixed inset-0 z-50 overflow-y-auto"
+         @keydown.escape.window="showTestModal = false">
+        <div class="flex items-center justify-center min-h-screen px-4 pt-4 pb-20 text-center sm:block sm:p-0">
+            <div class="fixed inset-0 transition-opacity bg-gray-500 bg-opacity-75" 
+                 @click="showTestModal = false"></div>
+            
+            <div class="inline-block align-bottom bg-white rounded-lg text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-3xl sm:w-full">
+                <div class="bg-white px-6 py-4 border-b border-gray-200">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-lg font-medium text-gray-900">Test Database Action</h3>
+                        <button @click="showTestModal = false" class="text-gray-400 hover:text-gray-500">
+                            <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+                
+                <div class="bg-white px-6 py-4">
+                    <div class="mb-4">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Sample Form Data (JSON)</label>
+                        <textarea x-model="testData" rows="6"
+                                  class="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm"
+                                  placeholder='{"email": "john@example.com", "name": "John Doe"}'></textarea>
+                    </div>
+                    
+                    <button @click="runTest()" :disabled="testing"
+                            class="w-full px-4 py-2 text-sm font-medium text-white bg-primary-600 rounded-lg hover:bg-primary-700 disabled:opacity-50">
+                        <span x-show="!testing">Run Test</span>
+                        <span x-show="testing">Testing...</span>
+                    </button>
+                    
+                    <!-- Test Results -->
+                    <div x-show="testResult" class="mt-4">
+                        <div x-show="testResult?.success" class="p-4 bg-green-50 rounded-lg border border-green-200">
+                            <h4 class="text-sm font-medium text-green-900 mb-2">✓ Test Successful</h4>
+                            <div class="text-xs text-green-800 font-mono overflow-x-auto" x-text="testResult?.sql_preview"></div>
+                        </div>
+                        
+                        <div x-show="testResult && !testResult.success" class="p-4 bg-red-50 rounded-lg border border-red-200">
+                            <h4 class="text-sm font-medium text-red-900 mb-2">✗ Test Failed</h4>
+                            <div class="text-xs text-red-800" x-text="testResult?.error"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+</div>
+
+<script>
+function databaseActionsManager() {
+    return {
+        loading: false,
+        saving: false,
+        testing: false,
+        loadingTables: false,
+        loadingColumns: false,
+        actions: [],
+        connections: [],
+        tables: [],
+        columns: [],
+        showCreateModal: false,
+        showEditModal: false,
+        showTestModal: false,
+        currentAction: null,
+        testData: '{}',
+        testResult: null,
+        formData: {
+            name: '',
+            description: '',
+            datasource: '',
+            operation_type: 'INSERT',
+            target_table: '',
+            field_mappings: [],
+            where_conditions: [],
+            is_active: true
+        },
+        
+        async init() {
+            await Promise.all([
+                this.loadActions(),
+                this.loadConnections()
+            ]);
+        },
+        
+        async loadActions() {
+            this.loading = true;
+            try {
+                const response = await fetch('/api/database-actions/', {
+                    headers: authHeaders()
+                });
+                const data = await response.json();
+                this.actions = data.data || [];
+            } catch (error) {
+                console.error('Failed to load actions:', error);
+                alert('Failed to load database actions');
+            } finally {
+                this.loading = false;
+            }
+        },
+        
+        async loadConnections() {
+            try {
+                const response = await fetch('/api/admin/connections/', {
+                    headers: authHeaders()
+                });
+                const data = await response.json();
+                this.connections = data.data || [];
+            } catch (error) {
+                console.error('Failed to load connections:', error);
+            }
+        },
+        
+        async loadTables(connectionId) {
+            if (!connectionId) {
+                this.tables = [];
+                return;
+            }
+            
+            this.loadingTables = true;
+            try {
+                const response = await fetch(`/api/admin/connections/${connectionId}/tables/`, {
+                    headers: authHeaders()
+                });
+                const data = await response.json();
+                this.tables = data.data || [];
+            } catch (error) {
+                console.error('Failed to load tables:', error);
+                this.tables = [];
+            } finally {
+                this.loadingTables = false;
+            }
+        },
+        
+        async onDatasourceChange() {
+            this.formData.target_table = '';
+            this.columns = [];
+            await this.loadTables(this.formData.datasource);
+        },
+        
+        async loadColumns(connectionId, tableName) {
+            if (!connectionId || !tableName) {
+                this.columns = [];
+                return;
+            }
+            
+            this.loadingColumns = true;
+            try {
+                const response = await fetch(`/api/admin/connections/${connectionId}/columns/?table=${encodeURIComponent(tableName)}`, {
+                    headers: authHeaders()
+                });
+                const data = await response.json();
+                this.columns = data.data || [];
+            } catch (error) {
+                console.error('Failed to load columns:', error);
+                this.columns = [];
+            } finally {
+                this.loadingColumns = false;
+            }
+        },
+        
+        async onTableChange() {
+            await this.loadColumns(this.formData.datasource, this.formData.target_table);
+        },
+        
+        addFieldMapping() {
+            this.formData.field_mappings.push({
+                form_field: '',
+                db_column: ''
+            });
+        },
+        
+        async editAction(action) {
+            this.currentAction = action;
+            this.formData = {
+                name: action.name,
+                description: action.description || '',
+                datasource: action.datasource,
+                operation_type: action.operation_type,
+                target_table: action.target_table,
+                field_mappings: JSON.parse(JSON.stringify(action.field_mappings || [])),
+                where_conditions: JSON.parse(JSON.stringify(action.where_conditions || [])),
+                is_active: action.is_active
+            };
+            
+            this.showEditModal = true;
+            
+            // Load tables and columns for the selected connection
+            if (action.datasource) {
+                await this.loadTables(action.datasource);
+                if (action.target_table) {
+                    await this.loadColumns(action.datasource, action.target_table);
+                }
+            }
+        },
+        
+        async saveAction() {
+            this.saving = true;
+            try {
+                const url = this.showEditModal 
+                    ? `/api/database-actions/${this.currentAction.id}/`
+                    : '/api/database-actions/';
+                const method = this.showEditModal ? 'PUT' : 'POST';
+                
+                const response = await fetch(url, {
+                    method,
+                    headers: authHeaders(),
+                    body: JSON.stringify(this.formData)
+                });
+                
+                const responseData = await response.json();
+                
+                if (!response.ok) {
+                    console.error('Save failed:', responseData);
+                    throw new Error('Failed to save');
+                }
+                
+                await this.loadActions();
+                this.closeModal();
+                alert(this.showEditModal ? 'Action updated!' : 'Action created!');
+            } catch (error) {
+                console.error('Failed to save:', error);
+                alert('Failed to save action');
+            } finally {
+                this.saving = false;
+            }
+        },
+        
+        async deleteAction(action) {
+            if (!confirm(`Delete "${action.name}"?`)) return;
+            
+            try {
+                const response = await fetch(`/api/database-actions/${action.id}/`, {
+                    method: 'DELETE',
+                    headers: authHeaders()
+                });
+                
+                if (!response.ok) throw new Error('Failed to delete');
+                
+                await this.loadActions();
+                alert('Action deleted!');
+            } catch (error) {
+                console.error('Failed to delete:', error);
+                alert('Failed to delete action');
+            }
+        },
+        
+        duplicateAction(action) {
+            this.formData = {
+                name: `${action.name} (Copy)`,
+                description: action.description || '',
+                datasource: action.datasource,
+                operation_type: action.operation_type,
+                target_table: action.target_table,
+                field_mappings: JSON.parse(JSON.stringify(action.field_mappings || [])),
+                where_conditions: JSON.parse(JSON.stringify(action.where_conditions || [])),
+                is_active: false
+            };
+            this.showCreateModal = true;
+        },
+        
+        testAction(action) {
+            this.currentAction = action;
+            this.testData = '{\n  \n}';
+            this.testResult = null;
+            this.showTestModal = true;
+        },
+        
+        async runTest() {
+            this.testing = true;
+            this.testResult = null;
+            try {
+                const formData = JSON.parse(this.testData);
+                const response = await fetch(`/api/database-actions/${this.currentAction.id}/test/`, {
+                    method: 'POST',
+                    headers: authHeaders(),
+                    body: JSON.stringify({ form_data: formData })
+                });
+                
+                const data = await response.json();
+                this.testResult = data.data || data;
+            } catch (error) {
+                this.testResult = { success: false, error: error.message };
+            } finally {
+                this.testing = false;
+            }
+        },
+        
+        closeModal() {
+            this.showCreateModal = false;
+            this.showEditModal = false;
+            this.currentAction = null;
+            this.tables = [];
+            this.columns = [];
+            this.formData = {
+                name: '',
+                description: '',
+                datasource: '',
+                operation_type: 'INSERT',
+                target_table: '',
+                field_mappings: [],
+                where_conditions: [],
+                is_active: true
+            };
+        },
+        
+        addWhereCondition() {
+            this.formData.where_conditions.push({
+                column: '',
+                operator: '=',
+                field: ''
+            });
+        }
+    };
+}
+</script>
+
+<style>
+[x-cloak] { display: none !important; }
+</style>
+{% endblock %}
+

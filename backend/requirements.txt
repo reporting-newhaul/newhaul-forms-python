@@ -41,11 +41,17 @@ whitenoise>=6.6,<7.0
 openpyxl>=3.1,<4.0
 xlsxwriter>=3.1,<4.0
 
+# PDF Export
+reportlab>=4.0,<5.0
+
 # QR Code Generation
 qrcode[pil]>=7.4,<8.0
 
 # HTTP Client (for webhooks & API datasources)
 httpx>=0.25,<0.26
+
+# Encryption (for datasource credentials)
+cryptography>=41.0,<43.0
 
 # Production Server
 gunicorn>=21.2,<22.0

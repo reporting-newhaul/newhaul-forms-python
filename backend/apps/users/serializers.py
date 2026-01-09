@@ -1,6 +1,7 @@
 # =============================================================================
 # Form Builder - User Serializers
-# Created: 2025-12-07
+# Updated: 2025-12-24
+# Changes: Added AdminPasswordResetSerializer for admin password reset flow
 # Description: Serializers for User model and related operations
 # =============================================================================
 """
@@ -242,3 +243,53 @@ class UserMinimalSerializer(serializers.ModelSerializer):
         model = User
         fields = ['id', 'username', 'email', 'role']
         read_only_fields = fields
+
+
+class AdminPasswordResetSerializer(serializers.Serializer):
+    """
+    Serializer for admin-initiated password reset.
+    
+    Returns a randomly generated password that the admin
+    can share with the user. Sets must_change_password=True
+    so the user must change it on next login.
+    """
+    
+    def generate_random_password(self, length=10):
+        """
+        Generate a random password.
+        
+        Uses a mix of letters, digits, and special characters.
+        
+        @param length: Length of password to generate.
+        @return: Random password string.
+        """
+        import secrets
+        import string
+        
+        # Use a mix of characters for security
+        alphabet = string.ascii_letters + string.digits + '!@#$%&*'
+        # Ensure at least one of each type
+        password = [
+            secrets.choice(string.ascii_lowercase),
+            secrets.choice(string.ascii_uppercase),
+            secrets.choice(string.digits),
+            secrets.choice('!@#$%&*'),
+        ]
+        # Fill the rest randomly
+        password += [secrets.choice(alphabet) for _ in range(length - 4)]
+        # Shuffle to avoid predictable positions
+        secrets.SystemRandom().shuffle(password)
+        return ''.join(password)
+    
+    def save(self, user):
+        """
+        Reset the user's password and set must_change_password flag.
+        
+        @param user: User instance to reset password for.
+        @return: The generated password (plaintext).
+        """
+        new_password = self.generate_random_password()
+        user.set_password(new_password)
+        user.must_change_password = True
+        user.save(update_fields=['password', 'must_change_password'])
+        return new_password

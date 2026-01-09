@@ -1,6 +1,10 @@
 # =============================================================================
 # Form Builder - Settings Models
 # Created: 2025-12-08
+# Updated: 2026-01-08
+# Changes:
+# - Added default_from_name and default_from_email for notification defaults (2025-12-29)
+# - Imported DefaultBackgroundImage model (2026-01-08)
 # Description: System settings model for application configuration
 # =============================================================================
 """
@@ -11,6 +15,11 @@ Provides a singleton model for storing application-wide configuration.
 
 from django.db import models
 from django.core.cache import cache
+
+# Import background images model
+from .background_images import DefaultBackgroundImage
+
+__all__ = ['SystemSettings', 'DefaultBackgroundImage']
 
 
 class SystemSettings(models.Model):
@@ -68,6 +77,20 @@ class SystemSettings(models.Model):
     session_timeout = models.IntegerField(
         default=1440,
         help_text='Session timeout in minutes (default: 24 hours)'
+    )
+    
+    # Email notification defaults
+    default_from_name = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+        help_text='Default sender name for notification emails'
+    )
+    default_from_email = models.EmailField(
+        max_length=255,
+        blank=True,
+        default='',
+        help_text='Default sender email for notifications (falls back to system EMAIL_HOST_USER)'
     )
     
     # Metadata

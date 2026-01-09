@@ -1,7 +1,10 @@
 # =============================================================================
 # Form Builder - Form Serializers
-# Updated: 2025-12-15
+# Updated: 2025-12-29
 # Changes: 
+# - Added confirmation_config field to serializers for submission confirmations (2025-12-29)
+# - Added notification_config field to FormDetailSerializer and FormUpdateSerializer (2025-12-29)
+# - Added logic_rules field to FormDetailSerializer for client-side logic evaluation
 # - Fixed FormShareCreateSerializer to accept 'user' field instead of 'user_id'
 # - Added user_permission field to FormListSerializer and FormDetailSerializer
 # - Made QuestionOption label field optional (allow blank) for image_choice questions (2025-12-15)
@@ -20,11 +23,13 @@ Provides serializers for:
 - Question options
 - Form sharing
 - Form versioning
+- Logic rules (for public form)
 """
 
 from rest_framework import serializers
 
 from apps.users.serializers import UserMinimalSerializer
+from apps.logic.serializers import LogicRulePublicSerializer
 from .models import (
     Form, FormSection, Question, QuestionOption,
     FormShare, FormVersion, FormMode, FormStatus,
@@ -246,6 +251,7 @@ class FormDetailSerializer(serializers.ModelSerializer):
     
     owner = UserMinimalSerializer(read_only=True)
     sections = FormSectionSerializer(many=True, read_only=True)
+    logic_rules = serializers.SerializerMethodField()
     mode_display = serializers.CharField(source='get_mode_display', read_only=True)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     access_type_display = serializers.CharField(source='get_access_type_display', read_only=True)
@@ -260,10 +266,23 @@ class FormDetailSerializer(serializers.ModelSerializer):
             'access_type', 'access_type_display',
             'start_date', 'end_date', 'submission_limit',
             'theme_config', 'welcome_screen', 'thank_you_screen',
+            'track_question_timing', 'notification_config', 'confirmation_config', 'settings',
             'is_accepting_responses', 'user_permission', 'sections',
+            'logic_rules',
             'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'slug', 'owner', 'created_at', 'updated_at']
+    
+    def get_logic_rules(self, obj):
+        """
+        Get active logic rules for client-side evaluation.
+        
+        Only returns active rules with complete configuration to avoid
+        exposing incomplete/draft rules to respondents.
+        """
+        # Only include active rules
+        active_rules = obj.logic_rules.filter(is_active=True).order_by('priority')
+        return LogicRulePublicSerializer(active_rules, many=True).data
     
     def get_user_permission(self, obj):
         """Get current user's permission level for this form."""
@@ -295,7 +314,8 @@ class FormCreateSerializer(serializers.ModelSerializer):
         fields = [
             'title', 'description', 'mode', 'access_type',
             'start_date', 'end_date', 'submission_limit',
-            'theme_config', 'welcome_screen', 'thank_you_screen'
+            'theme_config', 'welcome_screen', 'thank_you_screen',
+            'track_question_timing', 'notification_config', 'confirmation_config', 'settings'
         ]
     
     def validate_mode(self, value):
@@ -319,10 +339,44 @@ class FormUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Form
         fields = [
-            'title', 'description', 'mode', 'status', 'access_type',
+            'title', 'description', 'slug', 'mode', 'status', 'access_type',
             'start_date', 'end_date', 'submission_limit',
-            'theme_config', 'welcome_screen', 'thank_you_screen'
+            'theme_config', 'welcome_screen', 'thank_you_screen',
+            'track_question_timing', 'notification_config', 'confirmation_config', 'settings'
         ]
+    
+    def validate_slug(self, value):
+        """
+        Validate slug format and uniqueness.
+        
+        @param value: The slug value to validate.
+        @return: Validated slug.
+        """
+        import re
+        from django.utils.text import slugify
+        
+        if not value:
+            raise serializers.ValidationError("Slug cannot be empty")
+        
+        # Normalize to slug format
+        normalized_slug = slugify(value)
+        if not normalized_slug:
+            raise serializers.ValidationError("Slug must contain valid characters")
+        
+        # Check length
+        if len(normalized_slug) > 100:
+            raise serializers.ValidationError("Slug must be 100 characters or less")
+        
+        # Check format (alphanumeric and hyphens only)
+        if not re.match(r'^[a-z0-9-]+$', normalized_slug):
+            raise serializers.ValidationError("Slug can only contain lowercase letters, numbers, and hyphens")
+        
+        # Check uniqueness (excluding current instance)
+        instance = self.instance
+        if Form.objects.filter(slug=normalized_slug).exclude(pk=instance.pk if instance else None).exists():
+            raise serializers.ValidationError("This slug is already in use. Please choose a different one.")
+        
+        return normalized_slug
 
 
 class FormPublishSerializer(serializers.Serializer):

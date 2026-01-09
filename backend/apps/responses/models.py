@@ -1,7 +1,12 @@
 # =============================================================================
 # Form Builder - Response Models
 # Created: 2025-12-07
-# Description: Models for form responses, answers, and file uploads
+# Updated: 2025-12-29
+# Changes:
+# - Added NotificationLog model to track email notification sends (2025-12-29)
+# - Added question_order field to ResponseAnswer to preserve display order
+# - Answers now ordered by question_order for consistent display even after question deletion
+# Description: Models for form responses, answers, file uploads, and notification logs
 # =============================================================================
 """
 Response collection models.
@@ -121,7 +126,17 @@ class FormResponse(TimeStampedModel):
     
     @property
     def completion_time(self):
-        """Calculate time from start to submission."""
+        """
+        Get time from form open to submission in seconds.
+        
+        Uses accurate client-side timing from metadata if available,
+        otherwise falls back to server-side estimate (created_at to submitted_at).
+        """
+        # Prefer accurate client-side duration from metadata
+        if self.metadata and 'duration_seconds' in self.metadata:
+            return self.metadata['duration_seconds']
+        
+        # Fallback to server-side estimate
         if self.submitted_at and self.created_at:
             return (self.submitted_at - self.created_at).total_seconds()
         return None
@@ -134,12 +149,16 @@ class ResponseAnswer(TimeStampedModel):
     Stores the value(s) submitted for each question in a response.
     Supports multiple value types through flexible JSON storage.
     
+    When a question is deleted from a form, the answer persists with
+    question_label and question_type preserved for historical context.
+    
     Attributes:
         response: Parent form response
-        question: The question being answered
+        question: The question being answered (nullable if question deleted)
+        question_label: Stored label for when question is deleted
+        question_type: Stored type for when question is deleted
         value: Answer value (text, number, date, etc.)
         values: Multiple values (for checkbox, ranking, etc.)
-        file_upload: Associated file upload (if applicable)
     """
     
     response = models.ForeignKey(
@@ -150,9 +169,28 @@ class ResponseAnswer(TimeStampedModel):
     )
     question = models.ForeignKey(
         'forms.Question',
-        on_delete=models.CASCADE,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name='answers',
-        help_text='Question being answered'
+        help_text='Question being answered (null if question was deleted)'
+    )
+    # Store question info so answers persist even if question is deleted
+    question_label = models.CharField(
+        max_length=500,
+        blank=True,
+        default='',
+        help_text='Question label (preserved when question is deleted)'
+    )
+    question_type = models.CharField(
+        max_length=50,
+        blank=True,
+        default='',
+        help_text='Question type (preserved when question is deleted)'
+    )
+    question_order = models.IntegerField(
+        default=0,
+        help_text='Question order at time of submission (for display ordering)'
     )
     value = models.TextField(
         blank=True,
@@ -168,10 +206,24 @@ class ResponseAnswer(TimeStampedModel):
         db_table = 'response_answers'
         verbose_name = 'Response Answer'
         verbose_name_plural = 'Response Answers'
-        unique_together = [['response', 'question']]
+        ordering = ['question_order', 'id']
     
     def __str__(self):
-        return f"Answer to '{self.question.label[:30]}'"
+        label = self.question.label[:30] if self.question else (self.question_label[:30] or 'Deleted Question')
+        return f"Answer to '{label}'"
+    
+    def save(self, *args, **kwargs):
+        """Store question label, type, and order for persistence."""
+        if self.question:
+            if not self.question_label:
+                self.question_label = self.question.label
+                self.question_type = self.question.type
+            if self.question_order == 0:
+                # Calculate order: section order * 1000 + question order
+                # This ensures questions are ordered by section first, then by position within section
+                section_order = self.question.section.order_index if self.question.section else 0
+                self.question_order = (section_order * 1000) + self.question.order_index
+        super().save(*args, **kwargs)
     
     @property
     def display_value(self):
@@ -214,11 +266,11 @@ class FileUpload(TimeStampedModel):
     )
     question = models.ForeignKey(
         'forms.Question',
-        on_delete=models.CASCADE,
+        on_delete=models.SET_NULL,
         related_name='uploads',
         null=True,
         blank=True,
-        help_text='Question the file was uploaded for'
+        help_text='Question the file was uploaded for (null if question was deleted)'
     )
     uploaded_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -278,3 +330,131 @@ class FileUpload(TimeStampedModel):
         if '.' in self.original_filename:
             return self.original_filename.rsplit('.', 1)[1].lower()
         return ''
+
+
+class NotificationStatus(models.TextChoices):
+    """Notification delivery status choices."""
+    PENDING = 'pending', 'Pending'
+    SENT = 'sent', 'Sent'
+    FAILED = 'failed', 'Failed'
+    SKIPPED = 'skipped', 'Skipped'
+
+
+class NotificationLog(TimeStampedModel):
+    """
+    Log of notification emails sent for form responses.
+    
+    Tracks every notification attempt including successful sends,
+    failures, and skipped notifications (due to conditional logic, etc.)
+    
+    Attributes:
+        form: The form this notification belongs to
+        response: The form response that triggered the notification
+        notification_name: Name of the notification configuration
+        notification_event: Event type (submission, save_draft, etc.)
+        status: Delivery status (sent, failed, skipped)
+        recipients: JSON list of email addresses
+        subject: Email subject line sent
+        from_email: Sender email address
+        reply_to: Reply-to address
+        error_message: Error details if failed
+        skip_reason: Reason for skipping (conditional logic, no recipients, etc.)
+        sent_at: Timestamp when email was successfully sent
+        retry_count: Number of retry attempts
+        metadata: Additional info (headers, merge tag values, etc.)
+    """
+    
+    form = models.ForeignKey(
+        'forms.Form',
+        on_delete=models.CASCADE,
+        related_name='notification_logs',
+        help_text='Form this notification belongs to'
+    )
+    response = models.ForeignKey(
+        FormResponse,
+        on_delete=models.CASCADE,
+        related_name='notification_logs',
+        help_text='Response that triggered this notification'
+    )
+    notification_name = models.CharField(
+        max_length=255,
+        help_text='Name of the notification configuration'
+    )
+    notification_event = models.CharField(
+        max_length=50,
+        default='submission',
+        help_text='Event type that triggered notification'
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=NotificationStatus.choices,
+        default=NotificationStatus.PENDING,
+        help_text='Delivery status'
+    )
+    recipients = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='List of recipient email addresses'
+    )
+    subject = models.CharField(
+        max_length=500,
+        blank=True,
+        help_text='Email subject line'
+    )
+    from_email = models.CharField(
+        max_length=255,
+        blank=True,
+        help_text='Sender email address'
+    )
+    reply_to = models.CharField(
+        max_length=255,
+        blank=True,
+        help_text='Reply-to address'
+    )
+    error_message = models.TextField(
+        blank=True,
+        help_text='Error details if notification failed'
+    )
+    skip_reason = models.CharField(
+        max_length=255,
+        blank=True,
+        help_text='Reason notification was skipped'
+    )
+    sent_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text='Timestamp when email was sent'
+    )
+    retry_count = models.PositiveSmallIntegerField(
+        default=0,
+        help_text='Number of retry attempts'
+    )
+    metadata = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='Additional notification metadata'
+    )
+    
+    class Meta:
+        db_table = 'notification_logs'
+        verbose_name = 'Notification Log'
+        verbose_name_plural = 'Notification Logs'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['form', 'status']),
+            models.Index(fields=['response', 'status']),
+            models.Index(fields=['status', 'created_at']),
+        ]
+    
+    def __str__(self):
+        return f"{self.notification_name} - {self.status} ({self.form_id})"
+    
+    @property
+    def is_successful(self):
+        """Check if notification was successfully sent."""
+        return self.status == NotificationStatus.SENT
+    
+    @property
+    def recipient_count(self):
+        """Get number of recipients."""
+        return len(self.recipients) if self.recipients else 0

@@ -1,22 +1,44 @@
 # =============================================================================
 # Form Builder - Settings URLs
 # Created: 2025-12-08
+# Updated: 2026-01-08
+# Changes:
+# - Added background images endpoints (2026-01-08)
 # Description: URL patterns for settings endpoints
 # =============================================================================
 """
 URL patterns for settings endpoints.
 
 Routes:
-    GET /api/settings/public/   - Public settings (no auth required)
-    GET /api/settings/          - Get settings (admin only)
-    PUT /api/settings/          - Update settings (admin only)
-    PATCH /api/settings/        - Partial update (admin only)
+    GET /api/settings/public/                       - Public settings (no auth required)
+    GET /api/settings/                              - Get settings (admin only)
+    PUT /api/settings/                              - Update settings (admin only)
+    PATCH /api/settings/                            - Partial update (admin only)
+    GET /api/settings/background-images/            - List background images (admin)
+    POST /api/settings/background-images/           - Upload background image (admin)
+    GET /api/settings/background-images/{id}/       - Get background image (admin)
+    PUT /api/settings/background-images/{id}/       - Update background image (admin)
+    PATCH /api/settings/background-images/{id}/     - Partial update (admin)
+    DELETE /api/settings/background-images/{id}/    - Delete background image (admin)
+    GET /api/settings/background-images/active/     - List active images (authenticated)
 """
 
-from django.urls import path
-from .views import PublicSettingsView, SystemSettingsView
+from django.urls import path, include
+from rest_framework.routers import DefaultRouter
+from .views import (
+    PublicSettingsView, 
+    SystemSettingsView, 
+    DefaultBackgroundImageViewSet,
+    ActiveBackgroundImagesView
+)
+
+# Router for background images ViewSet
+router = DefaultRouter()
+router.register('background-images', DefaultBackgroundImageViewSet, basename='background-images')
 
 urlpatterns = [
     path('public/', PublicSettingsView.as_view(), name='settings-public'),
+    path('background-images/active/', ActiveBackgroundImagesView.as_view(), name='background-images-active'),
+    path('', include(router.urls)),
     path('', SystemSettingsView.as_view(), name='settings'),
 ]

@@ -1,12 +1,16 @@
 # =============================================================================
 # Form Builder - Settings Serializers
 # Created: 2025-12-08
+# Updated: 2026-01-08
+# Changes:
+# - Added default_from_name and default_from_email fields (2025-12-29)
+# - Added DefaultBackgroundImage serializers (2026-01-08)
 # Description: Serializers for system settings
 # =============================================================================
 """Serializers for system settings."""
 
 from rest_framework import serializers
-from .models import SystemSettings
+from .models import SystemSettings, DefaultBackgroundImage
 
 
 class SystemSettingsSerializer(serializers.ModelSerializer):
@@ -27,6 +31,8 @@ class SystemSettingsSerializer(serializers.ModelSerializer):
             'max_file_upload_size',
             'allowed_file_types',
             'session_timeout',
+            'default_from_name',
+            'default_from_email',
             'updated_at',
         ]
         read_only_fields = ['id', 'updated_at']
@@ -45,5 +51,96 @@ class PublicSettingsSerializer(serializers.ModelSerializer):
             'site_name',
             'site_description',
             'allow_public_registration',
+        ]
+        read_only_fields = fields
+
+
+class DefaultBackgroundImageSerializer(serializers.ModelSerializer):
+    """
+    Serializer for default background images.
+    
+    Provides full details including URLs and metadata.
+    """
+    
+    preview_url = serializers.ReadOnlyField()
+    uploaded_by_name = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = DefaultBackgroundImage
+        fields = [
+            'id',
+            'name',
+            'image',
+            'preview_url',
+            'uploaded_by',
+            'uploaded_by_name',
+            'is_active',
+            'sort_order',
+            'created_at',
+            'updated_at',
+        ]
+        read_only_fields = ['id', 'preview_url', 'created_at', 'updated_at']
+    
+    def get_uploaded_by_name(self, obj):
+        """
+        Get the name of the user who uploaded this image.
+        
+        @param obj: DefaultBackgroundImage instance.
+        @return: Username or 'System' if no user.
+        """
+        if obj.uploaded_by:
+            return obj.uploaded_by.get_full_name() or obj.uploaded_by.username
+        return 'System'
+
+
+class DefaultBackgroundImageCreateSerializer(serializers.ModelSerializer):
+    """
+    Serializer for creating default background images.
+    
+    Handles image upload and validation.
+    """
+    
+    class Meta:
+        model = DefaultBackgroundImage
+        fields = [
+            'name',
+            'image',
+            'is_active',
+            'sort_order',
+        ]
+    
+    def validate_image(self, value):
+        """
+        Validate the uploaded image.
+        
+        @param value: The uploaded file.
+        @return: The validated file.
+        """
+        if value.size > 10 * 1024 * 1024:  # 10MB
+            raise serializers.ValidationError('Image size must be less than 10MB')
+        
+        allowed_types = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp']
+        if value.content_type not in allowed_types:
+            raise serializers.ValidationError('Only JPEG, PNG, GIF, and WebP images are allowed')
+        
+        return value
+
+
+class DefaultBackgroundImageListSerializer(serializers.ModelSerializer):
+    """
+    Lightweight serializer for listing background images.
+    
+    Used in dropdowns and galleries. Only active images.
+    """
+    
+    preview_url = serializers.ReadOnlyField()
+    
+    class Meta:
+        model = DefaultBackgroundImage
+        fields = [
+            'id',
+            'name',
+            'preview_url',
+            'sort_order',
         ]
         read_only_fields = fields

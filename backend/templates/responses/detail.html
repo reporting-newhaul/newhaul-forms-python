@@ -4,7 +4,19 @@
 {% comment %}
 =============================================================================
 Form Builder - Response Detail Template
-Updated: 2025-12-07
+Updated: 2025-12-23
+Changes:
+- Added PDF export button for individual responses (2025-12-23)
+- Response editing now uses proper input types matching ALL form question types (2025-12-23)
+  * Non-editable: signature, file_upload
+  * Complex editable: matrix (radio grid), input_table (text grid)
+  * Text inputs: text_short, text_long, email, phone, number, geolocation
+  * Date/time: date, time
+  * Single choice: dropdown, dropdown_dynamic, dropdown_cascade, radio, image_choice
+  * Multiple choice: checkbox
+  * Special: slider (supports slider, stars, number_scale display styles)
+- Signatures now render as images instead of base64 text (2025-12-23)
+- Added "Question Removed" badge for deleted questions (2025-12-23)
 Description: View and edit a single form response with all answers
 =============================================================================
 {% endcomment %}
@@ -14,7 +26,7 @@ Description: View and edit a single form response with all answers
 {% block content %}
 <div x-data="responseDetail({{ form_id }}, {{ response_id }})" x-init="loadResponse()" class="min-h-screen bg-gray-50">
     <!-- Header -->
-    <header class="bg-white border-b border-gray-200 print:hidden">
+    <header class="bg-white border-b border-gray-200">
         <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
             <div class="py-4 flex items-center justify-between">
                 <div class="flex items-center gap-4">
@@ -30,13 +42,13 @@ Description: View and edit a single form response with all answers
                 </div>
                 
                 <div class="flex items-center gap-3">
-                    <button @click="printResponse()" 
-                            class="flex items-center gap-2 px-3 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50">
+                    <a :href="`/api/forms/${formId}/responses/${responseId}/export/pdf/`"
+                       class="flex items-center gap-2 px-3 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
                         </svg>
-                        Print
-                    </button>
+                        PDF
+                    </a>
                     <button @click="editing = !editing" x-show="!editing"
                             class="flex items-center gap-2 px-3 py-2 text-sm font-medium text-white bg-primary-600 rounded-lg hover:bg-primary-700">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -56,12 +68,6 @@ Description: View and edit a single form response with all answers
             </div>
         </div>
     </header>
-    
-    <!-- Print Header -->
-    <div class="hidden print:block py-8 px-8">
-        <h1 class="text-2xl font-bold">{{ form.title }}</h1>
-        <p class="text-gray-600">Response submitted on <span x-text="formatDate(response?.submitted_at)"></span></p>
-    </div>
     
     <!-- Loading -->
     <div x-show="loading" class="max-w-4xl mx-auto px-4 py-12 text-center">
@@ -122,17 +128,97 @@ Description: View and edit a single form response with all answers
             <div class="divide-y divide-gray-200">
                 <template x-for="answer in response?.answers || []" :key="answer.id">
                     <div class="px-6 py-4">
-                        <p class="text-sm font-medium text-gray-900" x-text="answer.question_label"></p>
+                        <div class="flex items-center gap-2">
+                            <p class="text-sm font-medium text-gray-900" x-text="answer.question_label"></p>
+                            <span x-show="answer.question_deleted" 
+                                  class="px-2 py-0.5 text-xs font-medium bg-amber-100 text-amber-800 rounded-full">
+                                Question Removed
+                            </span>
+                        </div>
                         <p class="text-xs text-gray-500 mb-2" x-text="answer.question_type"></p>
                         
                         <!-- View Mode -->
                         <template x-if="!editing">
                             <div class="mt-2 text-gray-700">
-                                <template x-if="answer.display_value">
-                                    <p x-text="answer.display_value"></p>
+                                <!-- Signature - render as image -->
+                                <template x-if="answer.question_type === 'signature' && answer.value">
+                                    <div class="border border-gray-200 rounded-lg p-2 bg-gray-50 inline-block">
+                                        <img :src="answer.value" alt="Signature" class="max-h-24">
+                                    </div>
                                 </template>
-                                <template x-if="!answer.display_value">
-                                    <p class="text-gray-400 italic">No answer provided</p>
+                                <template x-if="answer.question_type === 'signature' && !answer.value">
+                                    <p class="text-gray-400 italic">No signature provided</p>
+                                </template>
+                                
+                                <!-- Matrix - formatted table display -->
+                                <template x-if="answer.question_type === 'matrix'">
+                                    <div class="bg-gray-50 rounded-lg p-3" x-html="formatMatrixDisplay(answer)"></div>
+                                </template>
+                                
+                                <!-- Input Table - formatted table display -->
+                                <template x-if="answer.question_type === 'input_table'">
+                                    <div class="bg-gray-50 rounded-lg p-3" x-html="formatTableDisplay(answer)"></div>
+                                </template>
+                                
+                                <!-- Checkbox/Multi-select - formatted list -->
+                                <template x-if="answer.question_type === 'checkbox' && answer.values && answer.values.length > 0">
+                                    <ul class="list-disc list-inside space-y-1">
+                                        <template x-for="val in answer.values" :key="val">
+                                            <li x-text="val"></li>
+                                        </template>
+                                    </ul>
+                                </template>
+                                <template x-if="answer.question_type === 'checkbox' && (!answer.values || answer.values.length === 0)">
+                                    <p class="text-gray-400 italic">No selections made</p>
+                                </template>
+                                
+                                <!-- Slider with stars - show as stars -->
+                                <template x-if="answer.question_type === 'slider' && answer.question_config?.display_style === 'stars' && answer.value">
+                                    <div class="flex gap-1">
+                                        <template x-for="i in (answer.question_config?.max || 5)" :key="i">
+                                            <span class="text-2xl" :class="parseInt(answer.value) >= i ? 'text-yellow-400' : 'text-gray-300'">★</span>
+                                        </template>
+                                        <span class="ml-2 text-gray-600" x-text="'(' + answer.value + '/' + (answer.question_config?.max || 5) + ')'"></span>
+                                    </div>
+                                </template>
+                                
+                                <!-- Slider with number scale or regular slider - show value with context -->
+                                <template x-if="answer.question_type === 'slider' && answer.question_config?.display_style !== 'stars' && answer.value">
+                                    <div class="flex items-center gap-2">
+                                        <span class="text-lg font-medium text-primary-600" x-text="answer.value"></span>
+                                        <span class="text-gray-500 text-sm" x-text="'(Range: ' + (answer.question_config?.min || 0) + ' - ' + (answer.question_config?.max || 100) + ')'"></span>
+                                    </div>
+                                </template>
+                                <template x-if="answer.question_type === 'slider' && !answer.value">
+                                    <p class="text-gray-400 italic">No rating provided</p>
+                                </template>
+                                
+                                <!-- Image Choice - show selected with image if available -->
+                                <template x-if="answer.question_type === 'image_choice' && answer.value">
+                                    <div class="flex items-center gap-3">
+                                        <template x-if="getSelectedOptionImage(answer)">
+                                            <img :src="getSelectedOptionImage(answer)" class="w-16 h-16 object-cover rounded-lg border">
+                                        </template>
+                                        <span x-text="answer.value"></span>
+                                    </div>
+                                </template>
+                                <template x-if="answer.question_type === 'image_choice' && !answer.value">
+                                    <p class="text-gray-400 italic">No selection made</p>
+                                </template>
+                                
+                                <!-- Regular text-based answers -->
+                                <template x-if="!['signature', 'matrix', 'input_table', 'checkbox', 'slider', 'image_choice'].includes(answer.question_type)">
+                                    <div>
+                                        <template x-if="answer.display_value">
+                                            <p x-text="answer.display_value"></p>
+                                        </template>
+                                        <template x-if="!answer.display_value && answer.value">
+                                            <p x-text="answer.value"></p>
+                                        </template>
+                                        <template x-if="!answer.display_value && !answer.value">
+                                            <p class="text-gray-400 italic">No answer provided</p>
+                                        </template>
+                                    </div>
                                 </template>
                             </div>
                         </template>
@@ -140,15 +226,274 @@ Description: View and edit a single form response with all answers
                         <!-- Edit Mode -->
                         <template x-if="editing">
                             <div class="mt-2">
-                                <template x-if="['text_short', 'email', 'phone', 'number'].includes(answer.question_type)">
+                                <!-- ============== NON-EDITABLE TYPES ============== -->
+                                
+                                <!-- Signature - NOT EDITABLE -->
+                                <template x-if="answer.question_type === 'signature'">
+                                    <div>
+                                        <template x-if="answer.value">
+                                            <div class="border border-gray-200 rounded-lg p-2 bg-gray-50 inline-block">
+                                                <img :src="answer.value" alt="Signature" class="max-h-24">
+                                            </div>
+                                        </template>
+                                        <template x-if="!answer.value">
+                                            <p class="text-gray-400 italic">No signature provided</p>
+                                        </template>
+                                        <p class="text-xs text-gray-500 mt-1">Signatures cannot be edited</p>
+                                    </div>
+                                </template>
+                                
+                                <!-- File Upload - NOT EDITABLE -->
+                                <template x-if="answer.question_type === 'file_upload'">
+                                    <div>
+                                        <p class="text-gray-600 text-sm" x-text="answer.display_value || 'No file uploaded'"></p>
+                                        <p class="text-xs text-gray-500 mt-1">File uploads cannot be edited</p>
+                                    </div>
+                                </template>
+                                
+                                <!-- Matrix - Editable with radio buttons per row -->
+                                <template x-if="answer.question_type === 'matrix'">
+                                    <div class="overflow-x-auto" x-data="{ matrixData: initMatrixData(answer) }">
+                                        <table class="w-full text-sm border-collapse">
+                                            <thead>
+                                                <tr class="border-b border-gray-200">
+                                                    <th class="py-2 px-3 text-left font-medium text-gray-700"></th>
+                                                    <template x-for="col in (answer.question_config?.matrix_columns || [])" :key="col">
+                                                        <th class="py-2 px-3 text-center font-medium text-gray-700" x-text="col"></th>
+                                                    </template>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <template x-for="(row, ri) in (answer.question_config?.rows || [])" :key="ri">
+                                                    <tr class="border-b border-gray-100">
+                                                        <td class="py-2 px-3 font-medium text-gray-700" x-text="row"></td>
+                                                        <template x-for="(col, ci) in (answer.question_config?.matrix_columns || [])" :key="ci">
+                                                            <td class="py-2 px-3 text-center">
+                                                                <input type="radio" 
+                                                                       :name="'matrix_' + answer.id + '_' + ri"
+                                                                       :value="col"
+                                                                       :checked="matrixData[ri] === col"
+                                                                       @change="setMatrixValue(answer, ri, col)"
+                                                                       class="w-4 h-4 text-primary-600 border-gray-300 focus:ring-primary-500">
+                                                            </td>
+                                                        </template>
+                                                    </tr>
+                                                </template>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </template>
+                                
+                                <!-- Input Table - Editable with text inputs per cell -->
+                                <template x-if="answer.question_type === 'input_table'">
+                                    <div class="overflow-x-auto" x-data="{ tableData: initTableData(answer) }">
+                                        <table class="w-full text-sm border-collapse">
+                                            <thead>
+                                                <tr class="border-b border-gray-200">
+                                                    <th class="py-2 px-3 text-left font-medium text-gray-700"></th>
+                                                    <template x-for="col in (answer.question_config?.table_columns || [])" :key="col">
+                                                        <th class="py-2 px-3 text-center font-medium text-gray-700" x-text="col"></th>
+                                                    </template>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <template x-for="(row, ri) in (answer.question_config?.rows || [])" :key="ri">
+                                                    <tr class="border-b border-gray-100">
+                                                        <td class="py-2 px-3 font-medium text-gray-700" x-text="row"></td>
+                                                        <template x-for="(col, ci) in (answer.question_config?.table_columns || [])" :key="ci">
+                                                            <td class="py-1 px-1">
+                                                                <input type="text"
+                                                                       :value="tableData[ri + '_' + ci] || ''"
+                                                                       @input="setTableValue(answer, ri, ci, $event.target.value)"
+                                                                       class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-primary-500 focus:border-primary-500">
+                                                            </td>
+                                                        </template>
+                                                    </tr>
+                                                </template>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </template>
+                                
+                                <!-- ============== TEXT INPUT TYPES ============== -->
+                                
+                                <!-- Text Short -->
+                                <template x-if="answer.question_type === 'text_short'">
                                     <input type="text" x-model="answer.value"
                                            class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500">
                                 </template>
+                                
+                                <!-- Text Long -->
                                 <template x-if="answer.question_type === 'text_long'">
                                     <textarea x-model="answer.value" rows="4"
                                               class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500"></textarea>
                                 </template>
-                                <template x-if="!['text_short', 'text_long', 'email', 'phone', 'number'].includes(answer.question_type)">
+                                
+                                <!-- Email -->
+                                <template x-if="answer.question_type === 'email'">
+                                    <input type="email" x-model="answer.value"
+                                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500">
+                                </template>
+                                
+                                <!-- Phone -->
+                                <template x-if="answer.question_type === 'phone'">
+                                    <input type="tel" x-model="answer.value"
+                                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500">
+                                </template>
+                                
+                                <!-- Number -->
+                                <template x-if="answer.question_type === 'number'">
+                                    <input type="number" x-model="answer.value"
+                                           :min="answer.question_config?.min"
+                                           :max="answer.question_config?.max"
+                                           :step="answer.question_config?.step || 1"
+                                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500">
+                                </template>
+                                
+                                <!-- Geolocation (text input for location) -->
+                                <template x-if="answer.question_type === 'geolocation'">
+                                    <input type="text" x-model="answer.value" placeholder="e.g., 40.7128, -74.0060 or New York, NY"
+                                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500">
+                                </template>
+                                
+                                <!-- ============== DATE/TIME TYPES ============== -->
+                                
+                                <!-- Date -->
+                                <template x-if="answer.question_type === 'date'">
+                                    <input type="date" x-model="answer.value"
+                                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500">
+                                </template>
+                                
+                                <!-- Time -->
+                                <template x-if="answer.question_type === 'time'">
+                                    <input type="time" x-model="answer.value"
+                                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500">
+                                </template>
+                                
+                                <!-- ============== SINGLE CHOICE TYPES ============== -->
+                                
+                                <!-- Dropdown (all dropdown variants use same UI) -->
+                                <template x-if="['dropdown', 'dropdown_dynamic', 'dropdown_cascade'].includes(answer.question_type)">
+                                    <select x-model="answer.value"
+                                            class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500">
+                                        <option value="">Select an option</option>
+                                        <template x-for="opt in answer.question_options" :key="opt.id">
+                                            <option :value="opt.value || opt.label" x-text="opt.label"></option>
+                                        </template>
+                                    </select>
+                                </template>
+                                
+                                <!-- Radio -->
+                                <template x-if="answer.question_type === 'radio'">
+                                    <div class="space-y-2">
+                                        <template x-for="opt in answer.question_options" :key="opt.id">
+                                            <label class="flex items-center gap-2 cursor-pointer">
+                                                <input type="radio" :name="'answer_' + answer.id" 
+                                                       :value="opt.value || opt.label" x-model="answer.value"
+                                                       class="w-4 h-4 text-primary-600 border-gray-300 focus:ring-primary-500">
+                                                <span class="text-sm text-gray-700" x-text="opt.label"></span>
+                                            </label>
+                                        </template>
+                                    </div>
+                                </template>
+                                
+                                <!-- Image Choice (radio with images) -->
+                                <template x-if="answer.question_type === 'image_choice'">
+                                    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                                        <template x-for="opt in answer.question_options" :key="opt.id">
+                                            <label class="relative cursor-pointer group">
+                                                <input type="radio" :name="'answer_' + answer.id" 
+                                                       :value="opt.value || opt.label" x-model="answer.value"
+                                                       class="sr-only peer">
+                                                <div class="border-2 rounded-lg overflow-hidden transition-all hover:border-primary-400 peer-checked:border-primary-600 peer-checked:ring-2 peer-checked:ring-primary-200 bg-white">
+                                                    <template x-if="opt.image_url">
+                                                        <img :src="opt.image_url" :alt="opt.label" class="w-full h-20 object-cover">
+                                                    </template>
+                                                    <template x-if="!opt.image_url">
+                                                        <div class="w-full h-20 bg-gray-100 flex items-center justify-center">
+                                                            <svg class="w-8 h-8 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                                                            </svg>
+                                                        </div>
+                                                    </template>
+                                                    <div class="p-2 text-center text-xs font-medium" x-text="opt.label"></div>
+                                                </div>
+                                            </label>
+                                        </template>
+                                    </div>
+                                </template>
+                                
+                                <!-- ============== MULTIPLE CHOICE TYPES ============== -->
+                                
+                                <!-- Checkbox -->
+                                <template x-if="answer.question_type === 'checkbox'">
+                                    <div class="space-y-2">
+                                        <template x-for="opt in answer.question_options" :key="opt.id">
+                                            <label class="flex items-center gap-2 cursor-pointer">
+                                                <input type="checkbox" 
+                                                       :value="opt.value || opt.label" 
+                                                       :checked="(answer.values || []).includes(opt.value || opt.label)"
+                                                       @change="toggleCheckboxValue(answer, opt.value || opt.label, $event.target.checked)"
+                                                       class="w-4 h-4 text-primary-600 border-gray-300 rounded focus:ring-primary-500">
+                                                <span class="text-sm text-gray-700" x-text="opt.label"></span>
+                                            </label>
+                                        </template>
+                                    </div>
+                                </template>
+                                
+                                <!-- ============== SPECIAL INPUT TYPES ============== -->
+                                
+                                <!-- Slider (range input with labels) -->
+                                <template x-if="answer.question_type === 'slider'">
+                                    <div>
+                                        <template x-if="answer.question_config?.display_style === 'stars'">
+                                            <!-- Star Rating -->
+                                            <div class="flex gap-1">
+                                                <template x-for="i in (answer.question_config?.max || 5)" :key="i">
+                                                    <button type="button" 
+                                                            @click="answer.value = i.toString()"
+                                                            class="text-3xl transition-all hover:scale-110"
+                                                            :class="parseInt(answer.value) >= i ? 'text-yellow-400' : 'text-gray-300'">
+                                                        ★
+                                                    </button>
+                                                </template>
+                                            </div>
+                                        </template>
+                                        <template x-if="answer.question_config?.display_style === 'number_scale'">
+                                            <!-- Number Scale -->
+                                            <div class="flex gap-2 flex-wrap">
+                                                <template x-for="i in ((answer.question_config?.max || 10) - (answer.question_config?.min || 0) + 1)" :key="i">
+                                                    <button type="button" 
+                                                            @click="answer.value = ((answer.question_config?.min || 0) + i - 1).toString()"
+                                                            class="w-10 h-10 rounded-lg border-2 transition-all text-sm font-medium"
+                                                            :class="parseInt(answer.value) === ((answer.question_config?.min || 0) + i - 1) ? 'bg-primary-600 text-white border-primary-600' : 'border-gray-300 hover:border-primary-400'"
+                                                            x-text="(answer.question_config?.min || 0) + i - 1">
+                                                    </button>
+                                                </template>
+                                            </div>
+                                        </template>
+                                        <template x-if="!answer.question_config?.display_style || answer.question_config?.display_style === 'slider'">
+                                            <!-- Range Slider -->
+                                            <div>
+                                                <input type="range" x-model="answer.value"
+                                                       :min="answer.question_config?.min || 0"
+                                                       :max="answer.question_config?.max || 100"
+                                                       :step="answer.question_config?.step || 1"
+                                                       class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-primary-600">
+                                                <div class="flex justify-between text-xs text-gray-500 mt-1">
+                                                    <span x-text="answer.question_config?.min_label || (answer.question_config?.min || 0)"></span>
+                                                    <span class="font-medium text-primary-600" x-text="answer.value || '-'"></span>
+                                                    <span x-text="answer.question_config?.max_label || (answer.question_config?.max || 100)"></span>
+                                                </div>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </template>
+                                
+                                <!-- ============== FALLBACK ============== -->
+                                
+                                <!-- Fallback for any other types -->
+                                <template x-if="!['text_short', 'text_long', 'email', 'phone', 'number', 'geolocation', 'date', 'time', 'dropdown', 'dropdown_dynamic', 'dropdown_cascade', 'radio', 'image_choice', 'checkbox', 'slider', 'matrix', 'input_table', 'signature', 'file_upload'].includes(answer.question_type)">
                                     <input type="text" x-model="answer.value"
                                            class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500">
                                 </template>
@@ -261,20 +606,170 @@ function responseDetail(formId, responseId) {
             return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
         },
         
-        printResponse() {
-            window.print();
+        /**
+         * Toggle a value in checkbox/multi-select answers.
+         * @param {Object} answer - The answer object
+         * @param {string} value - The option value to toggle
+         * @param {boolean} checked - Whether the checkbox is checked
+         */
+        toggleCheckboxValue(answer, value, checked) {
+            // Initialize values array if not present
+            if (!answer.values) {
+                answer.values = [];
+            }
+            
+            if (checked) {
+                // Add value if not already present
+                if (!answer.values.includes(value)) {
+                    answer.values.push(value);
+                }
+            } else {
+                // Remove value
+                answer.values = answer.values.filter(v => v !== value);
+            }
+        },
+        
+        /**
+         * Get the image URL for the selected option in an image_choice answer.
+         * @param {Object} answer - The answer object
+         * @returns {string|null} Image URL or null
+         */
+        getSelectedOptionImage(answer) {
+            if (!answer.value || !answer.question_options) return null;
+            const selectedOpt = answer.question_options.find(
+                opt => (opt.value || opt.label) === answer.value
+            );
+            return selectedOpt?.image_url || null;
+        },
+        
+        /**
+         * Initialize matrix data from answer value for editing.
+         * @param {Object} answer - The answer object
+         * @returns {Object} Parsed matrix data
+         */
+        initMatrixData(answer) {
+            try {
+                return typeof answer.value === 'string' ? JSON.parse(answer.value) : (answer.value || {});
+            } catch (e) {
+                return {};
+            }
+        },
+        
+        /**
+         * Set a matrix value and update the answer.
+         * @param {Object} answer - The answer object
+         * @param {number} rowIndex - Row index
+         * @param {string} value - Selected column value
+         */
+        setMatrixValue(answer, rowIndex, value) {
+            try {
+                let data = typeof answer.value === 'string' ? JSON.parse(answer.value) : (answer.value || {});
+                data[rowIndex] = value;
+                answer.value = JSON.stringify(data);
+            } catch (e) {
+                answer.value = JSON.stringify({ [rowIndex]: value });
+            }
+        },
+        
+        /**
+         * Initialize table data from answer value for editing.
+         * @param {Object} answer - The answer object
+         * @returns {Object} Parsed table data
+         */
+        initTableData(answer) {
+            try {
+                return typeof answer.value === 'string' ? JSON.parse(answer.value) : (answer.value || {});
+            } catch (e) {
+                return {};
+            }
+        },
+        
+        /**
+         * Set a table cell value and update the answer.
+         * @param {Object} answer - The answer object
+         * @param {number} rowIndex - Row index
+         * @param {number} colIndex - Column index
+         * @param {string} value - Cell value
+         */
+        setTableValue(answer, rowIndex, colIndex, value) {
+            try {
+                let data = typeof answer.value === 'string' ? JSON.parse(answer.value) : (answer.value || {});
+                data[`${rowIndex}_${colIndex}`] = value;
+                answer.value = JSON.stringify(data);
+            } catch (e) {
+                answer.value = JSON.stringify({ [`${rowIndex}_${colIndex}`]: value });
+            }
+        },
+        
+        /**
+         * Format matrix answer for display (view mode).
+         * Matrix answers are stored as JSON: { "0": "Good", "1": "Excellent", ... }
+         * @param {Object} answer - The answer object
+         * @returns {string} HTML string for display
+         */
+        formatMatrixDisplay(answer) {
+            try {
+                const data = typeof answer.value === 'string' ? JSON.parse(answer.value) : (answer.value || {});
+                const rows = answer.question_config?.rows || [];
+                const columns = answer.question_config?.matrix_columns || [];
+                
+                if (Object.keys(data).length === 0) {
+                    return '<p class="text-gray-400 italic">No selections made</p>';
+                }
+                
+                let html = '<table class="w-full text-left"><tbody>';
+                Object.entries(data).forEach(([rowIndex, value]) => {
+                    const rowLabel = rows[parseInt(rowIndex)] || `Row ${parseInt(rowIndex) + 1}`;
+                    html += `<tr class="border-b border-gray-200 last:border-0">
+                        <td class="py-1 pr-4 font-medium">${rowLabel}:</td>
+                        <td class="py-1 text-gray-600">${value}</td>
+                    </tr>`;
+                });
+                html += '</tbody></table>';
+                return html;
+            } catch (e) {
+                return `<p>${answer.display_value || answer.value || 'No data'}</p>`;
+            }
+        },
+        
+        /**
+         * Format input table answer for display (view mode).
+         * Table answers are stored as JSON: { "0_0": "value", "0_1": "value", ... }
+         * @param {Object} answer - The answer object
+         * @returns {string} HTML string for display
+         */
+        formatTableDisplay(answer) {
+            try {
+                const data = typeof answer.value === 'string' ? JSON.parse(answer.value) : (answer.value || {});
+                const rows = answer.question_config?.rows || [];
+                const columns = answer.question_config?.table_columns || [];
+                
+                if (Object.keys(data).length === 0) {
+                    return '<p class="text-gray-400 italic">No data entered</p>';
+                }
+                
+                let html = '<table class="w-full text-sm"><thead><tr class="border-b"><th></th>';
+                columns.forEach(col => {
+                    html += `<th class="py-1 px-2 text-left font-medium">${col}</th>`;
+                });
+                html += '</tr></thead><tbody>';
+                
+                rows.forEach((row, ri) => {
+                    html += `<tr class="border-b border-gray-200 last:border-0"><td class="py-1 pr-2 font-medium">${row}</td>`;
+                    columns.forEach((col, ci) => {
+                        const value = data[`${ri}_${ci}`] || '';
+                        html += `<td class="py-1 px-2 text-gray-600">${value}</td>`;
+                    });
+                    html += '</tr>';
+                });
+                html += '</tbody></table>';
+                return html;
+            } catch (e) {
+                return `<p>${answer.display_value || answer.value || 'No data'}</p>`;
+            }
         }
     };
 }
 </script>
 
-<style>
-@media print {
-    body { background: white !important; }
-    .print\:hidden { display: none !important; }
-    .print\:block { display: block !important; }
-    .print\:shadow-none { box-shadow: none !important; }
-    .print\:border { border: 1px solid #e5e7eb !important; }
-}
-</style>
 {% endblock %}

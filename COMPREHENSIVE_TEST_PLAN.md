@@ -7,7 +7,7 @@
 
 ## 🎯 Testing Progress
 
-**Overall Progress: 58 / 150 tests completed (38.7%)**
+**Overall Progress: 119 / 156 tests completed (76.3%)**
 
 | Phase | Status | Progress |
 |-------|--------|----------|
@@ -15,14 +15,15 @@
 | ✅ **Phase 2: Form CRUD** | COMPLETE | 18/18 (100%) |
 | ✅ **Phase 3: Form Builder UI** | COMPLETE | 12/12 (100%) |
 | ✅ **Phase 4: Form Rendering** | COMPLETE | 20/20 (100%) |
-| ⬜ Phase 5: Response Collection | Not Started | 0/19 (0%) |
-| ⬜ Phase 6: Advanced Features | Not Started | 0/16 (0%) |
-| ⬜ Phase 7: Response Management | Not Started | 0/19 (0%) |
-| ⬜ Phase 8: Polish & Deployment | Not Started | 0/20 (0%) |
+| ✅ **Phase 5: Response Collection** | COMPLETE | 25/25 (100%) |
+| ✅ **Phase 6: Advanced Features** | COMPLETE | 16/16 (100%) |
+| ✅ **Phase 7: Response Management** | COMPLETE | 13/13 (100%) |
+| ⬜ Phase 7b: Analytics | Not Started | 0/6 (0%) |
+| 🔄 **Phase 8: Polish & Deployment** | IN PROGRESS | 7/20 (35%) |
 | ⬜ Integration Tests | Not Started | 0/12 (0%) |
 | ⬜ Deployment Tests | Not Started | 0/6 (0%) |
 
-**Last Updated:** Phase 4 completed - 2025-12-15
+**Last Updated:** Phase 8 notifications & webhooks completed - 2026-01-08
 
 ---
 
@@ -923,6 +924,15 @@ All Form Builder UI features tested and verified:
 ---
 
 # Phase 4: Form Rendering
+**Status:** ✅ **COMPLETE** (20/20 tests passed)  
+**Completed:** 2025-12-22
+
+### Key Fixes Applied:
+- ✅ **Signature Pad in Conversational Mode:** Fixed canvas initialization by detecting visible canvas (avoiding hidden x-show containers), ensuring proper dimensions (512x160), and implementing required field validation
+- ✅ **Signature Required Validation:** Added special validation for signature fields checking `signaturePads[qId].isEmpty()` instead of answers array
+- ✅ **Error Clearing:** Signature pad now clears validation errors when user starts drawing via `onBegin` callback
+
+---
 
 ## ✅ Test 4.1: Traditional Mode - Multi-Column Layout
 **Status:** ✅
@@ -1153,15 +1163,21 @@ All Form Builder UI features tested and verified:
 
 ### Steps:
 1. Add signature question
-2. Preview form
-3. Draw signature with mouse
-4. Clear and redraw
+2. Mark as required
+3. Preview form in Conversational mode
+4. Try to proceed without signing (validation should block)
+5. Draw signature with mouse
+6. Clear and redraw
+7. Submit form
 
 ### Expected Results:
-- ✅ Signature canvas displays
-- ✅ Can draw with mouse
+- ✅ Signature canvas displays with proper dimensions (512x160)
+- ✅ Can draw with mouse in all modes (Traditional/Conversational/Hybrid)
 - ✅ "Clear" button resets canvas
-- ✅ Signature saved as image
+- ✅ Required validation shows "Please provide your signature" if empty
+- ✅ Validation error clears when user starts drawing
+- ✅ Signature saved as image (base64 data URL)
+- ✅ Works correctly in conversational mode (finds visible canvas among duplicates)
 
 ---
 
@@ -1274,7 +1290,7 @@ All Form Builder UI features tested and verified:
 # Phase 5: Response Collection
 
 ## ✅ Test 5.1: Form Submission - Traditional Mode
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Publish a traditional form
@@ -1292,7 +1308,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 5.2: Form Submission - Conversational Mode
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Publish a conversational form
@@ -1308,44 +1324,53 @@ All Form Builder UI features tested and verified:
 
 ---
 
-## ✅ Test 5.3: Draft Response - Auto-Save
-**Status:** ⬜
+## ✅ Test 5.3: Draft Response - Manual Save Draft
+**Status:** ✅
 
 ### Steps:
-1. Start filling a long form
-2. Answer first 5 questions
-3. Close browser tab (don't submit)
-4. Return to form URL
-5. Check if answers preserved
+1. Open a published form
+2. Answer 3-5 questions
+3. Click "Save Draft" button (next to Submit)
+4. Observe success message
+5. Close browser tab (don't submit)
+6. Return to same form URL
+7. Observe resume dialog prompt
 
 ### Expected Results:
-- ✅ Auto-saves every 30 seconds
-- ✅ Resume token generated
-- ✅ Answers persist in localStorage
-- ✅ Can resume where left off
+- ✅ "Save Draft" button visible next to Submit button
+- ✅ Shows "Draft saved successfully!" message after clicking
+- ✅ Draft saved to localStorage (check DevTools → Application → Local Storage)
+- ✅ On return, shows "Resume Your Progress?" dialog
+- ✅ Dialog shows when draft was saved (e.g., "Mon, Dec 22, 3:45 PM")
+- ✅ Can click "Load Saved Draft" to restore answers
+- ✅ Can click "Start Fresh" to begin with empty form
 
 ---
 
-## ✅ Test 5.4: Draft Response - Resume Token
-**Status:** ⬜
+## ✅ Test 5.4: Draft Response - Resume Dialog
+**Status:** ✅
 
 ### Steps:
-1. Fill form partially (5 of 10 questions)
-2. Note "Save and Resume Later" link
-3. Copy resume URL
-4. Close browser, clear cache
-5. Paste resume URL and open
+1. Save a draft (Test 5.3)
+2. Close and reopen the form
+3. Click "Load Saved Draft"
+4. Verify answers are restored
+5. Close and reopen again
+6. Click "Start Fresh"
+7. Verify form is empty
 
 ### Expected Results:
-- ✅ Resume URL generated
-- ✅ URL contains unique token
-- ✅ Opens form with answers pre-filled
-- ✅ Can continue from where stopped
+- ✅ Resume dialog appears when draft exists
+- ✅ "Load Saved Draft" restores all answers
+- ✅ Navigation position restored (question index, section index)
+- ✅ "Start Fresh" clears the draft
+- ✅ After starting fresh, dialog doesn't appear on next load
+- ✅ Draft cleared from localStorage on successful form submission
 
 ---
 
 ## ✅ Test 5.5: File Upload - Single File
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Form with file upload question
@@ -1363,7 +1388,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 5.6: File Upload - Validation (File Type)
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. File upload question with allowed types: jpg, png
@@ -1378,7 +1403,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 5.7: File Upload - Validation (File Size)
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. File upload with max 5MB
@@ -1393,7 +1418,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 5.8: File Upload - Multiple Files
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. If supported, enable multiple files
@@ -1409,7 +1434,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 5.9: Server-Side Validation - Required Fields
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Use browser DevTools to bypass client validation
@@ -1425,7 +1450,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 5.10: Server-Side Validation - Data Types
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Using API (Postman/curl), submit form with:
@@ -1442,7 +1467,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 5.11: Metadata Capture - IP Address
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Submit a form
@@ -1458,7 +1483,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 5.12: Metadata Capture - Timing
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Fill form slowly (take 5 minutes)
@@ -1473,8 +1498,9 @@ All Form Builder UI features tested and verified:
 
 ---
 
+
 ## ✅ Test 5.13: Anonymous Submission
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Logout completely
@@ -1490,7 +1516,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 5.14: Authenticated Submission
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Login as `responder1`
@@ -1506,7 +1532,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 5.15: Form Status - Closed Form
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Set form status to "Archived"
@@ -1521,7 +1547,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 5.16: Form Status - Scheduled Start Date
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Set form start date to tomorrow
@@ -1536,7 +1562,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 5.17: Form Status - Scheduled End Date
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Set form end date to yesterday
@@ -1551,7 +1577,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 5.18: Submission Limit - Total Limit
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Set submission limit to 5
@@ -1567,7 +1593,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 5.19: Submission Limit - Per User
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Set per-user limit to 1
@@ -1582,8 +1608,8 @@ All Form Builder UI features tested and verified:
 
 ---
 
-## ✅ Test 5.20: Responses dont persist when you delete fields from the form. this needs to change so that once answered it never disappears
-**Status:** ⬜
+## ✅ Test 5.20: Responses persist when fields are deleted from form
+**Status:** ✅
 
 ### Steps:
 1. Fix
@@ -1593,10 +1619,78 @@ All Form Builder UI features tested and verified:
 
 ---
 
+## ✅ Test 5.21: Response answers display in correct form order
+**Status:** ✅
+
+### Steps:
+1. Fix
+
+### Expected Results:
+- ✅ Correct order
+
+---
+
+
+## ✅ Test 5.22: Signature displays as image in response view
+**Status:** ✅
+
+### Steps:
+1. Fix
+
+### Expected Results:
+- ✅ Correct view
+
+---
+
+## ✅ Test 5.23: Response editing uses proper input controls
+**Status:** ✅
+
+### Steps:
+1. Fix
+
+### Expected Results:
+- ✅ Correct view
+
+---
+
+## ✅ Test 5.24: Matrix and Input Table editable in response detail
+**Status:** ✅
+
+### Steps:
+1. Fix
+
+### Expected Results:
+- ✅ Correct order
+
+---
+
+
+## ✅ Test 5.25: Response export to PDF and bulk export (CSV, Excel, JSON)
+**Status:** ✅
+
+### Steps:
+1. Fix
+
+### Expected Results:
+- ✅ Correct order
+
+---
+
+## ✅ Test 5.26: Add response id on table
+**Status:** ⬜
+
+### Steps:
+1. Fix
+
+### Expected Results:
+- ✅ add field
+
+---
+
 # Phase 6: Advanced Features
 
 ## ✅ Test 6.1: Dynamic Dropdown - Database Source
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Create datasource:
@@ -1616,7 +1710,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 6.2: Dynamic Dropdown - API Source
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Create datasource:
@@ -1636,7 +1730,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 6.3: Dynamic Dropdown - API Authentication
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Create API datasource with:
@@ -1654,7 +1748,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 6.4: Cascading Dropdowns - Parent-Child
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Create "Country" datasource
@@ -1674,7 +1768,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 6.5: Datasource Caching
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Create datasource with 300 second cache TTL
@@ -1693,7 +1787,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 6.6: Datasource Test Connection
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. In datasource configuration
@@ -1710,7 +1804,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 6.7: Logic Rules - Show/Hide Questions
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Create logic rule:
@@ -1730,7 +1824,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 6.8: Logic Rules - Required Conditionally
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Create logic rule:
@@ -1747,27 +1841,27 @@ All Form Builder UI features tested and verified:
 
 ---
 
-## ✅ Test 6.9: Logic Rules - Jump to Section
-**Status:** ⬜
+## ✅ Test 6.9: Logic Rules - Jump to Question
+**Status:** ✅
 
 ### Steps:
-1. Form with 3 sections
+1. Form with multiple sections/questions
 2. Create logic rule:
    - Condition: "Skip survey?" = "Yes"
-   - Action: Jump to Section 3 (final section)
+   - Action: Jump to Question (target question)
 3. Test both paths
 
 ### Expected Results:
 - ✅ Selecting "No" proceeds normally
-- ✅ Selecting "Yes" jumps to Section 3
-- ✅ Sections 2 skipped
-- ✅ Can still navigate back
+- ✅ Selecting "Yes" jumps to target question
+- ✅ Question scrolled into view and focused
+- ✅ Works in conversational and traditional modes
 - ✅ Progress bar accurate
 
 ---
 
 ## ✅ Test 6.10: Logic Rules - Autofill
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Create logic rule:
@@ -1785,7 +1879,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 6.11: Logic Rules - Multiple Conditions (AND)
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Create logic rule with multiple conditions:
@@ -1804,7 +1898,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 6.12: Logic Rules - Multiple Conditions (OR)
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Create logic rule:
@@ -1823,7 +1917,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 6.13: Logic Builder UI - Visual Editor
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Click "Logic" button in form builder
@@ -1842,7 +1936,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 6.14: Logic Rules - Priority/Order
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Create 3 logic rules
@@ -1859,7 +1953,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 6.15: Client-Side Logic Evaluation
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Create show/hide logic rule
@@ -1875,7 +1969,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 6.16: Server-Side Logic Validation
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Create required field logic
@@ -1890,10 +1984,13 @@ All Form Builder UI features tested and verified:
 
 ---
 
+
+
+
 # Phase 7: Response Management
 
 ## ✅ Test 7.1: Response List - View All Responses
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Submit 10 test responses to a form
@@ -1910,7 +2007,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 7.2: Response List - Filtering
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Click filter options
@@ -1929,7 +2026,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 7.3: Response List - Search
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Use search box
@@ -1945,7 +2042,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 7.4: Response List - Sorting
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Click column headers to sort:
@@ -1963,7 +2060,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 7.5: Response List - Pagination
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Create form with 50+ responses
@@ -1980,7 +2077,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 7.6: Response Detail - View Single Response
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Click any response in list
@@ -1997,7 +2094,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 7.7: Response Detail - Edit Response (Admin)
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Login as admin
@@ -2016,7 +2113,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 7.8: Response Detail - Delete Response
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. View response detail
@@ -2033,7 +2130,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 7.9: Response Detail - Print View
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. View response detail
@@ -2051,7 +2148,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 7.10: Export - CSV Format
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Navigate to responses list
@@ -2070,7 +2167,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 7.11: Export - Excel (XLSX) Format
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Click "Export" → "Excel"
@@ -2088,7 +2185,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 7.12: Export - JSON Format
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Click "Export" → "JSON"
@@ -2105,7 +2202,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 7.13: Export - Filtered Data
-**Status:** ⬜
+**Status:** ✅
 
 ### Steps:
 1. Apply filters (date range, status)
@@ -2120,7 +2217,9 @@ All Form Builder UI features tested and verified:
 
 ---
 
-## ✅ Test 7.14: Analytics - Completion Rate
+# Phase 7b: Analytics
+
+## ⬜ Test 7b.1: Analytics - Completion Rate
 **Status:** ⬜
 
 ### Steps:
@@ -2128,15 +2227,15 @@ All Form Builder UI features tested and verified:
 2. View overview statistics
 
 ### Expected Results:
-- ✅ Shows total responses started
-- ✅ Shows total responses submitted
-- ✅ Calculates completion rate (%)
-- ✅ Visual chart (pie or bar)
-- ✅ Hover shows exact numbers
+- ⬜ Shows total responses started
+- ⬜ Shows total responses submitted
+- ⬜ Calculates completion rate (%)
+- ⬜ Visual chart (pie or bar)
+- ⬜ Hover shows exact numbers
 
 ---
 
-## ✅ Test 7.15: Analytics - Drop-off Analysis
+## ⬜ Test 7b.2: Analytics - Drop-off Analysis
 **Status:** ⬜
 
 ### Steps:
@@ -2144,15 +2243,15 @@ All Form Builder UI features tested and verified:
 2. Review question-by-question data
 
 ### Expected Results:
-- ✅ Lists all questions
-- ✅ Shows % who reached each question
-- ✅ Shows % who answered each question
-- ✅ Identifies problematic questions
-- ✅ Visual funnel chart
+- ⬜ Lists all questions
+- ⬜ Shows % who reached each question
+- ⬜ Shows % who answered each question
+- ⬜ Identifies problematic questions
+- ⬜ Visual funnel chart
 
 ---
 
-## ✅ Test 7.16: Analytics - Response Time
+## ⬜ Test 7b.3: Analytics - Response Time
 **Status:** ⬜
 
 ### Steps:
@@ -2160,15 +2259,15 @@ All Form Builder UI features tested and verified:
 2. Check time metrics
 
 ### Expected Results:
-- ✅ Average completion time
-- ✅ Median completion time
-- ✅ Min/max times
-- ✅ Distribution graph
-- ✅ Outliers highlighted
+- ⬜ Average completion time
+- ⬜ Median completion time
+- ⬜ Min/max times
+- ⬜ Distribution graph
+- ⬜ Outliers highlighted
 
 ---
 
-## ✅ Test 7.17: Analytics - Question Charts (Choice Questions)
+## ⬜ Test 7b.4: Analytics - Question Charts (Choice Questions)
 **Status:** ⬜
 
 ### Steps:
@@ -2177,15 +2276,15 @@ All Form Builder UI features tested and verified:
 3. View per-question analytics
 
 ### Expected Results:
-- ✅ Bar chart for radio/checkbox
-- ✅ Pie chart option available
-- ✅ Shows vote counts and percentages
-- ✅ Interactive (hover for details)
-- ✅ Can filter by date range
+- ⬜ Bar chart for radio/checkbox
+- ⬜ Pie chart option available
+- ⬜ Shows vote counts and percentages
+- ⬜ Interactive (hover for details)
+- ⬜ Can filter by date range
 
 ---
 
-## ✅ Test 7.18: Analytics - Text Response Summary
+## ⬜ Test 7b.5: Analytics - Text Response Summary
 **Status:** ⬜
 
 ### Steps:
@@ -2193,15 +2292,15 @@ All Form Builder UI features tested and verified:
 2. Review summary
 
 ### Expected Results:
-- ✅ Lists all text responses
-- ✅ Shows word cloud (optional)
-- ✅ Common phrases highlighted (optional)
-- ✅ Exportable text file
-- ✅ Searchable
+- ⬜ Lists all text responses
+- ⬜ Shows word cloud (optional)
+- ⬜ Common phrases highlighted (optional)
+- ⬜ Exportable text file
+- ⬜ Searchable
 
 ---
 
-## ✅ Test 7.19: Analytics - Export Charts
+## ⬜ Test 7b.6: Analytics - Export Charts
 **Status:** ⬜
 
 ### Steps:
@@ -2210,17 +2309,17 @@ All Form Builder UI features tested and verified:
 3. Save as image
 
 ### Expected Results:
-- ✅ Can export as PNG
-- ✅ High resolution
-- ✅ Includes legend and labels
-- ✅ Suitable for reports
+- ⬜ Can export as PNG
+- ⬜ High resolution
+- ⬜ Includes legend and labels
+- ⬜ Suitable for reports
 
 ---
 
 # Phase 8: Polish & Deployment
 
 ## ✅ Test 8.1: Email Notifications - Submission Alert
-**Status:** ⬜
+**Status:** ✅ **PASSED**
 
 ### Steps:
 1. Configure form to send email on submission
@@ -2238,7 +2337,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 8.2: Email Notifications - Respondent Confirmation
-**Status:** ⬜
+**Status:** ✅ **PASSED**
 
 ### Steps:
 1. Enable "Send confirmation email"
@@ -2255,7 +2354,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 8.3: Email Notifications - Custom Templates
-**Status:** ⬜
+**Status:** ✅ **PASSED**
 
 ### Steps:
 1. If available, customize email template
@@ -2272,7 +2371,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 8.4: Webhooks - Configure Webhook
-**Status:** ⬜
+**Status:** ✅ **PASSED**
 
 ### Steps:
 1. Navigate to form settings → Webhooks
@@ -2292,7 +2391,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 8.5: Webhooks - Trigger on Submission
-**Status:** ⬜
+**Status:** ✅ **PASSED**
 
 ### Steps:
 1. Submit a form response
@@ -2312,7 +2411,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 8.6: Webhooks - Retry Logic
-**Status:** ⬜
+**Status:** ✅ **PASSED**
 
 ### Steps:
 1. Configure webhook to non-existent URL
@@ -2329,7 +2428,7 @@ All Form Builder UI features tested and verified:
 ---
 
 ## ✅ Test 8.7: Webhooks - Delivery Logs
-**Status:** ⬜
+**Status:** ✅ **PASSED**
 
 ### Steps:
 1. View webhook settings
@@ -2346,7 +2445,7 @@ All Form Builder UI features tested and verified:
 
 ---
 
-## ✅ Test 8.8: Approval Workflows - Create Workflow
+## ✅ Test 8.8: Approval Workflows - Create Workflow - YOU ARE HERE
 **Status:** ⬜
 
 ### Steps:
@@ -2932,16 +3031,16 @@ After completing tests, fill out this summary:
 | Phase | Total Tests | Passed | Failed | Skipped | Pass Rate |
 |-------|-------------|--------|--------|---------|-----------|
 | **Phase 1** ✅ | 8 | **8** | **0** | **0** | **100%** |
-| Phase 2 | 18 | ___ | ___ | ___ | ___% |
-| Phase 3 | 12 | ___ | ___ | ___ | ___% |
-| Phase 4 | 20 | ___ | ___ | ___ | ___% |
-| Phase 5 | 19 | ___ | ___ | ___ | ___% |
-| Phase 6 | 16 | ___ | ___ | ___ | ___% |
+| **Phase 2** ✅ | 18 | **18** | **0** | **0** | **100%** |
+| **Phase 3** ✅ | 12 | **12** | **0** | **0** | **100%** |
+| **Phase 4** ✅ | 20 | **20** | **0** | **0** | **100%** |
+| **Phase 5** ✅ | 25 | **25** | **0** | **0** | **100%** |
+| **Phase 6** ✅ | 16 | **16** | **0** | **0** | **100%** |
 | Phase 7 | 19 | ___ | ___ | ___ | ___% |
 | Phase 8 | 20 | ___ | ___ | ___ | ___% |
 | Integration | 12 | ___ | ___ | ___ | ___% |
 | Deployment | 6 | ___ | ___ | ___ | ___% |
-| **TOTAL** | **150** | **8** | **0** | **142** | **5.3%** |
+| **TOTAL** | **156** | **99** | **0** | **57** | **63.5%** |
 
 ## Critical Issues Found
 
@@ -2959,3 +3058,25 @@ After completing tests, fill out this summary:
 ---
 
 **End of Test Plan**
+
+
+
+
+OTHER FEATURES:
+
+
+update notification to not only store/ send the values but also labels. e.g in a select drop down the value is a number but text in visual
+
+populate dynamic fields not just chained drop downs. read only or hidden for instance
+
+https://docs.gravityforms.com/using-dynamic-population/
+https://docs.gravityforms.com/populate-a-default-value/
+
+Additional Fields:
+
+enable "Other" field in drop downs
+
+https://docs.gravityforms.com/hidden/
+https://docs.gravityforms.com/chained-selects/
+https://docs.gravityforms.com/consent/
+

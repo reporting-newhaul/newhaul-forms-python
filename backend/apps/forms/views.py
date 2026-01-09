@@ -1,12 +1,13 @@
 # =============================================================================
 # Form Builder - Form Views
 # Created: 2025-12-07
-# Updated: 2025-12-15
-# Changes: 
+# Updated: 2026-01-08
+# Changes:
+# - Added import/export functionality for forms with full data (2026-01-08)
 # - Added BuilderMediaUploadView for image/video uploads in form builder with image resizing
 # - Added deadlock retry logic to reorder endpoints with select_for_update() and exponential backoff
 # - Fixed race condition in _create_version using select_for_update, Max aggregation, and retry logic
-# Description: API views for forms, sections, questions, shares, versions
+# Description: API views for forms, sections, questions, shares, versions, import/export
 # =============================================================================
 """
 Form management API views.
@@ -39,6 +40,7 @@ from rest_framework.filters import SearchFilter, OrderingFilter
 
 from apps.core.permissions import IsDesigner, IsFormOwnerOrShared
 from apps.core.mixins import SuccessResponseMixin, OrderingMixin
+from .import_export_api import FormImportExportMixin
 from .models import (
     Form, FormSection, Question, QuestionOption,
     FormShare, FormVersion, FormStatus
@@ -53,7 +55,7 @@ from .serializers import (
 )
 
 
-class FormViewSet(SuccessResponseMixin, OrderingMixin, viewsets.ModelViewSet):
+class FormViewSet(SuccessResponseMixin, OrderingMixin, FormImportExportMixin, viewsets.ModelViewSet):
     """
     ViewSet for Form CRUD operations.
     
@@ -443,17 +445,30 @@ function closeFormDrawer() {{ document.getElementById('form-drawer').style.displ
         - restricted: Only specific users (in allowed responders list)
         """
         try:
-            form = Form.objects.get(pk=pk, status=FormStatus.PUBLISHED)
+            form = Form.objects.get(pk=pk)
         except Form.DoesNotExist:
             return Response(
-                {'success': False, 'error': {'code': 'not_found', 'message': 'Form not found or not published'}},
+                {'success': False, 'error': {'code': 'not_found', 'message': 'Form not found'}},
                 status=status.HTTP_404_NOT_FOUND
             )
         
-        # Check if form is accepting responses
+        # Check form status
+        if form.status == FormStatus.ARCHIVED:
+            return Response(
+                {'success': False, 'error': {'code': 'form_archived', 'message': 'This form has been archived and is no longer accepting responses.'}},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        if form.status != FormStatus.PUBLISHED:
+            return Response(
+                {'success': False, 'error': {'code': 'form_not_published', 'message': 'This form is not yet published.'}},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        # Check if form is accepting responses (date range, submission limit)
         if not form.is_accepting_responses:
             return Response(
-                {'success': False, 'error': {'code': 'form_closed', 'message': 'Form is not accepting responses'}},
+                {'success': False, 'error': {'code': 'form_closed', 'message': 'This form is no longer accepting responses.'}},
                 status=status.HTTP_403_FORBIDDEN
             )
         

@@ -1,6 +1,7 @@
 # =============================================================================
 # Form Builder - User Model
-# Created: 2025-12-07
+# Updated: 2025-12-24
+# Changes: Added must_change_password field for admin password reset flow
 # Description: Custom User model with role-based access control
 # =============================================================================
 """
@@ -147,6 +148,10 @@ class User(AbstractBaseUser, PermissionsMixin):
     is_staff = models.BooleanField(
         default=False,
         help_text='Whether the user can access the admin site'
+    )
+    must_change_password = models.BooleanField(
+        default=False,
+        help_text='Whether user must change password on next login (set by admin reset)'
     )
     date_joined = models.DateTimeField(
         default=timezone.now,

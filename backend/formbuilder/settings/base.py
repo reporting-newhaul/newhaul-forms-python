@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     'apps.forms',
     'apps.responses',
     'apps.datasources',
+    'apps.database_actions',
     'apps.logic',
     'apps.webhooks',
     'apps.analytics',
@@ -325,6 +326,20 @@ SPECTACULAR_SETTINGS = {
 
 WEBHOOK_MAX_RETRIES = config('WEBHOOK_MAX_RETRIES', default=5, cast=int)
 WEBHOOK_RETRY_DELAY_SECONDS = config('WEBHOOK_RETRY_DELAY_SECONDS', default=60, cast=int)
+
+# =============================================================================
+# DataSource Settings
+# =============================================================================
+
+# Encryption key for database credentials (generate with Fernet.generate_key())
+# IMPORTANT: Set this in production! Generate with:
+# python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+DATASOURCE_ENCRYPTION_KEY = config('DATASOURCE_ENCRYPTION_KEY', default='')
+
+# Default limits for datasources
+DATASOURCE_DEFAULT_CACHE_TTL = config('DATASOURCE_DEFAULT_CACHE_TTL', default=300, cast=int)
+DATASOURCE_MAX_ROWS = config('DATASOURCE_MAX_ROWS', default=1000, cast=int)
+DATASOURCE_QUERY_TIMEOUT = config('DATASOURCE_QUERY_TIMEOUT', default=30, cast=int)
 
 # =============================================================================
 # Email Settings

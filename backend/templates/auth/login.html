@@ -1,7 +1,7 @@
 <!-- =============================================================================
      Form Builder - Login Page
-     Updated: 2025-12-08
-     Changes: Hide registration link when registration is disabled
+     Updated: 2025-12-24
+     Changes: Added forgot password link, handle must_change_password redirect
      Description: User login page with JWT token storage
 ============================================================================= -->
 <!DOCTYPE html>
@@ -86,6 +86,11 @@
                                 Remember me
                             </label>
                         </div>
+                        <div>
+                            <a href="/forgot-password/" class="text-sm font-medium text-blue-600 hover:text-blue-500">
+                                Forgot password?
+                            </a>
+                        </div>
                     </div>
 
                     <div>
@@ -144,10 +149,16 @@
                             throw new Error(data.error?.message || 'Login failed');
                         }
                         
-                        // Store tokens
                         // Store tokens in sessionStorage (clears on browser close)
                         sessionStorage.setItem('access_token', data.data.access_token);
                         sessionStorage.setItem('refresh_token', data.data.refresh_token);
+                        
+                        // Check if user must change password (admin reset)
+                        if (data.data.must_change_password) {
+                            // Redirect to password change page
+                            window.location.href = '/change-password/';
+                            return;
+                        }
                         
                         // Get the "next" URL from meta tag, default to root "/"
                         const nextUrl = document.querySelector('meta[name="next-url"]')?.content || '/';

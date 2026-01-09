@@ -147,11 +147,37 @@ def public_form(request, slug):
     from django.contrib import messages
     from django.urls import reverse
     
-    form = get_object_or_404(Form, slug=slug, status='published')
+    # Get form by slug (don't filter by status yet)
+    form = get_object_or_404(Form, slug=slug)
     
-    # Check if form is accepting responses
+    # Check if form is published - show closed page for archived/draft forms
+    if form.status != 'published':
+        return render(request, 'forms/closed.html', {
+            'form': form,
+            'reason': 'archived' if form.status == 'archived' else 'not_published'
+        })
+    
+    # Check if form is accepting responses (date range, submission limit)
     if not form.is_accepting_responses:
-        return render(request, 'forms/closed.html', {'form': form})
+        from django.utils import timezone
+        now = timezone.now()
+        
+        # Determine specific reason
+        if form.start_date and now < form.start_date:
+            return render(request, 'forms/closed.html', {
+                'form': form,
+                'reason': 'not_started',
+                'start_date': form.start_date
+            })
+        elif form.end_date and now > form.end_date:
+            return render(request, 'forms/closed.html', {
+                'form': form,
+                'reason': 'ended',
+                'end_date': form.end_date
+            })
+        else:
+            # Submission limit or other reason
+            return render(request, 'forms/closed.html', {'form': form, 'reason': 'closed'})
     
     # Check access based on access_type
     if form.access_type == 'internal':

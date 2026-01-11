@@ -105,9 +105,9 @@ A production-ready, enterprise-grade form builder and response platform supporti
 | Layer | Technology |
 |-------|------------|
 | **Backend** | Django 5.0+ (Python 3.12), Django REST Framework |
-| **Frontend** | TailwindCSS, Alpine.js, jQuery, SortableJS, Chart.js |
+| **Frontend** | TailwindCSS (CDN), Alpine.js, jQuery, SortableJS, Chart.js |
 | **Database** | MySQL 8.0 |
-| **Cache** | Redis 7 |
+| **Cache** | Django default (Redis optional via Docker) |
 | **Deployment** | Docker, nginx, Gunicorn |
 | **Auth** | Session + JWT (SSO-ready) |
 
@@ -118,8 +118,6 @@ A production-ready, enterprise-grade form builder and response platform supporti
 ### Prerequisites
 - Python 3.12+
 - MySQL 8.0+
-- Redis 7+ (optional, for caching)
-- Node.js (for TailwindCSS development only)
 
 ### Development Setup
 
@@ -160,12 +158,14 @@ python manage.py runserver
 
 ### Docker Deployment
 
+Docker deployment includes: **App** (Django + Gunicorn), **MySQL 8.0**, **Redis 7**, and **Nginx**.
+
 ```bash
 cd docker
 cp .env.example .env
 # Edit .env with production settings
 
-# Build and start
+# Build and start (includes MySQL, Redis, Nginx)
 docker-compose up -d --build
 
 # Run migrations
@@ -339,7 +339,6 @@ Content-Type: application/json
 | `DB_NAME` | Database name | `formbuilder` |
 | `DB_USER` | Database user | `root` |
 | `DB_PASSWORD` | Database password | **Required** |
-| `REDIS_URL` | Redis connection URL | `redis://localhost:6379/0` |
 | `EMAIL_HOST` | SMTP server | - |
 | `EMAIL_PORT` | SMTP port | `587` |
 | `UPLOAD_DIR` | File upload directory | `/var/uploads` |

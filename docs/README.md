@@ -25,6 +25,15 @@ A production-ready, enterprise-grade form builder and response platform supporti
 - 🏷️ **Default Values** — Pre-fill fields with static text or dynamic merge tags ({today}, {user:email}, etc.)
 - ⌨️ **Keyboard Shortcuts** — Efficient form building with keyboard navigation
 
+### UI Themes
+- 🎨 **Multiple Themes** — Switch between light and dark themes
+- 🔧 **Extensible System** — Add unlimited custom themes via JSON configuration
+- 🎭 **Built-in Themes** — Form Builder (default light) and Dark Dashboard
+- 💾 **User Preferences** — Per-user theme selection persisted across sessions
+- 🌈 **Color Customization** — Complete control over primary, secondary, accent, and semantic colors
+- ✏️ **Custom CSS Support** — Advanced styling with custom CSS injection
+- 📱 **Responsive Design** — Themes adapt to all screen sizes
+
 ### Dynamic Data
 - 🗄️ **Database Sources** — Populate dropdowns from MySQL tables via secure connections
 - 🌐 **API Sources** — Fetch options from REST APIs with authentication (API Key, Bearer, Basic, OAuth2)
@@ -367,6 +376,7 @@ Content-Type: application/json
 - [Database Actions](DATABASE_ACTIONS.md) — Write data to external DBs
 - [Webhooks](WEBHOOKS.md) — HTTP notifications on form events
 - [Approval Workflows](APPROVALS.md) — Multi-step approval chains
+- [UI Themes](THEMES.md) — Customizable themes and color schemes
 
 ---
 

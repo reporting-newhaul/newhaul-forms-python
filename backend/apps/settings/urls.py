@@ -3,9 +3,10 @@
 # Created: 2025-12-08
 # Updated: 2026-01-11
 # Changes:
+# - Added theme endpoints (2026-01-11)
 # - Fixed URL order to prevent router from blocking SystemSettingsView PATCH (2026-01-11)
 # - Added background images endpoints (2026-01-08)
-# Description: URL patterns for settings endpoints
+# Description: URL patterns for settings and theme endpoints
 # =============================================================================
 """
 URL patterns for settings endpoints.
@@ -15,6 +16,16 @@ Routes:
     GET /api/settings/                              - Get settings (admin only)
     PUT /api/settings/                              - Update settings (admin only)
     PATCH /api/settings/                            - Partial update (admin only)
+    
+    GET /api/settings/themes/                       - List themes (authenticated)
+    POST /api/settings/themes/                      - Create theme (admin only)
+    GET /api/settings/themes/default/               - Get default theme (authenticated)
+    GET /api/settings/themes/slug/{slug}/           - Get theme by slug (authenticated)
+    GET /api/settings/themes/{id}/                  - Get theme details (authenticated)
+    PUT /api/settings/themes/{id}/                  - Update theme (admin only)
+    PATCH /api/settings/themes/{id}/                - Partial update (admin only)
+    DELETE /api/settings/themes/{id}/               - Delete theme (admin only)
+    
     GET /api/settings/background-images/            - List background images (admin)
     POST /api/settings/background-images/           - Upload background image (admin)
     GET /api/settings/background-images/{id}/       - Get background image (admin)
@@ -30,12 +41,14 @@ from .views import (
     PublicSettingsView, 
     SystemSettingsView, 
     DefaultBackgroundImageViewSet,
-    ActiveBackgroundImagesView
+    ActiveBackgroundImagesView,
+    ThemeViewSet
 )
 
-# Router for background images ViewSet
+# Router for ViewSets
 router = DefaultRouter()
 router.register('background-images', DefaultBackgroundImageViewSet, basename='background-images')
+router.register('themes', ThemeViewSet, basename='themes')
 
 urlpatterns = [
     # Specific paths first

@@ -1,8 +1,9 @@
 # =============================================================================
 # Form Builder - Settings Serializers
 # Created: 2025-12-08
-# Updated: 2026-01-08
+# Updated: 2026-01-11
 # Changes:
+# - Added Theme serializers for UI theming system (2026-01-11)
 # - Added default_from_name and default_from_email fields (2025-12-29)
 # - Added DefaultBackgroundImage serializers (2026-01-08)
 # Description: Serializers for system settings
@@ -10,7 +11,7 @@
 """Serializers for system settings."""
 
 from rest_framework import serializers
-from .models import SystemSettings, DefaultBackgroundImage
+from .models import SystemSettings, DefaultBackgroundImage, Theme
 
 
 class SystemSettingsSerializer(serializers.ModelSerializer):
@@ -142,5 +143,73 @@ class DefaultBackgroundImageListSerializer(serializers.ModelSerializer):
             'name',
             'preview_url',
             'sort_order',
+        ]
+        read_only_fields = fields
+
+
+class ThemeSerializer(serializers.ModelSerializer):
+    """
+    Serializer for UI themes.
+    
+    Provides full theme configuration including colors and custom CSS.
+    """
+    
+    class Meta:
+        model = Theme
+        fields = [
+            'id',
+            'name',
+            'slug',
+            'description',
+            'colors',
+            'is_active',
+            'is_default',
+            'is_system',
+            'font_family',
+            'custom_css',
+            'created_at',
+            'updated_at',
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']
+    
+    def validate_colors(self, value):
+        """
+        Validate that colors is a dictionary with proper hex values.
+        
+        @param value: The colors dictionary.
+        @return: The validated colors dictionary.
+        """
+        if not isinstance(value, dict):
+            raise serializers.ValidationError('Colors must be a dictionary')
+        
+        # Validate hex color format for each value
+        import re
+        hex_pattern = re.compile(r'^(#[0-9A-Fa-f]{3,8}|rgba?\([^)]+\)|linear-gradient\([^)]+\))$')
+        
+        for key, color_value in value.items():
+            if not hex_pattern.match(color_value):
+                raise serializers.ValidationError(
+                    f'Invalid color format for "{key}": {color_value}. '
+                    'Must be hex (#000000), rgb/rgba, or linear-gradient'
+                )
+        
+        return value
+
+
+class ThemeListSerializer(serializers.ModelSerializer):
+    """
+    Lightweight serializer for listing themes.
+    
+    Used in theme selection dropdowns. Only active themes.
+    """
+    
+    class Meta:
+        model = Theme
+        fields = [
+            'id',
+            'name',
+            'slug',
+            'description',
+            'is_default',
         ]
         read_only_fields = fields

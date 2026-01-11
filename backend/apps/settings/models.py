@@ -1,45 +1,19 @@
 # =============================================================================
-# Form Builder - Settings Models
-# Created: 2025-12-08
-# Updated: 2026-01-08
-# Changes:
-# - Added default_from_name and default_from_email for notification defaults (2025-12-29)
-# - Imported DefaultBackgroundImage model (2026-01-08)
-# Description: System settings model for application configuration
+# Settings Models
+# Updated: 2026-01-11
+# Changes: Added Theme model for customizable UI themes
 # =============================================================================
-"""
-System settings model.
-
-Provides a singleton model for storing application-wide configuration.
-"""
-
 from django.db import models
-from django.core.cache import cache
-
-# Import background images model
-from .background_images import DefaultBackgroundImage
-
-__all__ = ['SystemSettings', 'DefaultBackgroundImage']
+from django.conf import settings as django_settings
+from apps.core.models import BaseModel
 
 
 class SystemSettings(models.Model):
     """
-    System-wide settings for the application.
+    Global system settings (singleton model).
     
-    This is a singleton model - only one instance should exist.
-    Settings are cached for performance.
-    
-    Attributes:
-        allow_public_registration: Whether users can self-register.
-        site_name: Name of the application instance.
-        site_description: Description for the instance.
-        max_file_upload_size: Maximum file upload size in MB.
-        allowed_file_types: Comma-separated list of allowed file extensions.
-        session_timeout: Session timeout in minutes.
-        require_email_verification: Whether to require email verification.
-        updated_at: Last update timestamp.
+    Only one instance should exist (pk=1).
     """
-    
     # Registration settings
     allow_public_registration = models.BooleanField(
         default=False,
@@ -95,49 +69,25 @@ class SystemSettings(models.Model):
     
     # Metadata
     updated_at = models.DateTimeField(auto_now=True)
-    
+
     class Meta:
         db_table = 'system_settings'
         verbose_name = 'System Settings'
         verbose_name_plural = 'System Settings'
-    
+
     def __str__(self):
-        """Return string representation."""
-        return f"System Settings (updated: {self.updated_at})"
-    
-    def save(self, *args, **kwargs):
-        """
-        Save settings and clear cache.
-        
-        Ensures only one instance exists (singleton pattern).
-        
-        @param args: Positional arguments.
-        @param kwargs: Keyword arguments.
-        """
-        # Ensure singleton - delete any other instances
-        if not self.pk and SystemSettings.objects.exists():
-            # Update existing instance instead of creating new one
-            existing = SystemSettings.objects.first()
-            self.pk = existing.pk
-        
-        super().save(*args, **kwargs)
-        
-        # Clear cache
-        cache.delete('system_settings')
+        return f'System Settings ({self.site_name})'
     
     @classmethod
     def get_settings(cls):
         """
-        Get system settings (cached).
+        Get the singleton SystemSettings instance.
+        
+        Creates default instance if it doesn't exist.
         
         @return: SystemSettings instance.
         """
-        settings = cache.get('system_settings')
-        
-        if settings is None:
-            settings, created = cls.objects.get_or_create(pk=1)
-            cache.set('system_settings', settings, 3600)  # Cache for 1 hour
-        
+        settings, created = cls.objects.get_or_create(pk=1)
         return settings
     
     @classmethod
@@ -145,6 +95,106 @@ class SystemSettings(models.Model):
         """
         Check if public registration is enabled.
         
-        @return: True if public registration is allowed.
+        @return: Boolean indicating if registration is enabled.
         """
-        return cls.get_settings().allow_public_registration
+        settings = cls.get_settings()
+        return settings.allow_public_registration
+
+
+class DefaultBackgroundImage(BaseModel):
+    """Default background images available to all form designers"""
+    name = models.CharField(max_length=255, help_text='Display name for this background image')
+    image = models.ImageField(upload_to='backgrounds/defaults/', help_text='Background image file')
+    is_active = models.BooleanField(default=True, help_text='Whether this image is available for use')
+    sort_order = models.IntegerField(default=0, help_text='Display order (lower numbers appear first)')
+    uploaded_by = models.ForeignKey(
+        django_settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='uploaded_backgrounds',
+        help_text='Admin who uploaded this image'
+    )
+
+    class Meta:
+        db_table = 'default_background_images'
+        ordering = ['sort_order', 'name']
+        verbose_name = 'Default Background Image'
+        verbose_name_plural = 'Default Background Images'
+        indexes = [
+            models.Index(fields=['is_active', 'sort_order']),
+        ]
+
+    def __str__(self):
+        return self.name
+    
+    @property
+    def preview_url(self):
+        """Get the URL for the background image"""
+        if self.image:
+            return self.image.url
+        return None
+
+
+class Theme(BaseModel):
+    """
+    UI Theme configurations with extensible JSON color schemes.
+    
+    Color scheme structure:
+    {
+        "background": "#0F172A",
+        "text": "#E2E8F0",
+        "primary": "#2563eb",
+        "primary_light": "#3b82f6",
+        "secondary": "#94a3b8",
+        "accent": "#10b981",
+        "danger": "#ef4444",
+        "card_bg": "#1e293b",
+        "border": "#334155",
+        "sidebar_bg": "#ffffff",
+        "header_bg": "#ffffff",
+        ... extensible for future colors
+    }
+    """
+    name = models.CharField(max_length=100, unique=True, help_text="Theme display name")
+    slug = models.SlugField(max_length=100, unique=True, help_text="URL-friendly theme identifier")
+    description = models.TextField(blank=True, help_text="Brief description of the theme")
+    
+    # Theme color scheme stored as JSON
+    colors = models.JSONField(
+        default=dict,
+        help_text="Color scheme as JSON object with color names and hex values"
+    )
+    
+    # Theme metadata
+    is_active = models.BooleanField(default=True, help_text="Whether theme can be selected")
+    is_default = models.BooleanField(default=False, help_text="Default theme for new users")
+    is_system = models.BooleanField(default=False, help_text="System theme (cannot be deleted)")
+    
+    # Display settings
+    font_family = models.CharField(
+        max_length=255,
+        default="Inter",
+        help_text="Primary font family for the theme"
+    )
+    
+    # Custom CSS overrides (optional)
+    custom_css = models.TextField(
+        blank=True,
+        help_text="Additional custom CSS to inject (advanced users)"
+    )
+    
+    class Meta:
+        db_table = 'themes'
+        verbose_name = 'Theme'
+        verbose_name_plural = 'Themes'
+        ordering = ['-is_default', 'name']
+    
+    def __str__(self):
+        return self.name
+    
+    def save(self, *args, **kwargs):
+        """Ensure only one default theme exists"""
+        if self.is_default:
+            Theme.objects.filter(is_default=True).exclude(pk=self.pk).update(is_default=False)
+        super().save(*args, **kwargs)

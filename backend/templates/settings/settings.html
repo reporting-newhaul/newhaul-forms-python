@@ -192,6 +192,81 @@
                     </div>
                 </div>
             </div>
+           
+            <!-- Theme Selector -->
+            <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
+                <h2 class="text-lg font-semibold text-gray-900 mb-4">UI Theme</h2>
+                <p class="text-sm text-gray-500 mb-4">
+                    Choose the visual theme for the application interface
+                </p>
+                
+                <div class="space-y-4">
+                    <div>
+                        <label for="selected_theme" class="block text-sm font-medium text-gray-700 mb-2">
+                            Select Theme
+                        </label>
+                        <select id="selected_theme" 
+                                x-model="selectedThemeId"
+                                @change="previewTheme()"
+                                class="block w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-primary-500 focus:border-primary-500 sm:text-sm">
+                            <option value="">Loading themes...</option>
+                            <template x-for="theme in themes" :key="theme.id">
+                                <option :value="theme.id" x-text="theme.name + (theme.is_default ? ' (Default)' : '')"></option>
+                            </template>
+                        </select>
+                        <p class="mt-2 text-sm text-gray-500" x-show="selectedThemeDescription" x-text="selectedThemeDescription"></p>
+                    </div>
+                    
+                    <!-- Theme Preview -->
+                    <div x-show="selectedTheme" class="p-4 border-2 border-gray-200 rounded-lg bg-gray-50">
+                        <p class="text-xs font-medium text-gray-700 mb-3">Theme Preview:</p>
+                        <div class="flex flex-wrap gap-2">
+                            <div class="flex items-center gap-2">
+                                <div class="w-8 h-8 rounded border border-gray-300" 
+                                     :style="`background: ${selectedTheme?.colors?.primary_600 || '#2563eb'}`"></div>
+                                <span class="text-xs text-gray-600">Primary</span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <div class="w-8 h-8 rounded border border-gray-300" 
+                                     :style="`background: ${selectedTheme?.colors?.background || '#f9fafb'}`"></div>
+                                <span class="text-xs text-gray-600">Background</span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <div class="w-8 h-8 rounded border border-gray-300" 
+                                     :style="`background: ${selectedTheme?.colors?.card_bg || '#ffffff'}`"></div>
+                                <span class="text-xs text-gray-600">Cards</span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <div class="w-8 h-8 rounded border border-gray-300 flex items-center justify-center" 
+                                     :style="`background: ${selectedTheme?.colors?.background || '#f9fafb'}; color: ${selectedTheme?.colors?.text || '#111827'}`">
+                                    <span class="text-xs font-medium">Aa</span>
+                                </div>
+                                <span class="text-xs text-gray-600">Text</span>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <button @click="applyTheme()" 
+                            type="button"
+                            :disabled="!selectedThemeId || applyingTheme"
+                            class="px-4 py-2 text-sm font-medium text-white bg-primary-600 border border-transparent rounded-lg hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 disabled:opacity-50 disabled:cursor-not-allowed">
+                        <span x-show="!applyingTheme">Apply Theme</span>
+                        <span x-show="applyingTheme" class="flex items-center gap-2">
+                            <svg class="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24">
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                            </svg>
+                            Applying...
+                        </span>
+                    </button>
+                    
+                    <p class="text-xs text-gray-500">
+                        <strong>Note:</strong> Applying a theme will change the look and feel of the entire application. The change will take effect immediately after refreshing the page.
+                    </p>
+                </div>
+            </div>
+            
+
         </form>
 
         <!-- Default Background Images Section -->
@@ -413,9 +488,126 @@ function settingsPage() {
         },
         uploadPreview: null,
         
+        // Theme management
+        themes: [],
+        selectedThemeId: null,
+        selectedTheme: null,
+        selectedThemeDescription: '',
+        applyingTheme: false,
+        
         async init() {
             await this.loadSettings();
             await this.loadBackgroundImages();
+            await this.loadThemes();
+            await this.loadCurrentTheme();
+        },
+        
+        async loadThemes() {
+            try {
+                const response = await fetch('/api/settings/themes/', {
+                    headers: {
+                        'Authorization': `Bearer ${sessionStorage.getItem('access_token') || ''}`,
+                        'Content-Type': 'application/json'
+                    },
+                    credentials: 'include'
+                });
+                
+                if (!response.ok) {
+                    throw new Error('Failed to load themes');
+                }
+                
+                const data = await response.json();
+                if (data.success && data.data) {
+                    this.themes = data.data;
+                }
+            } catch (err) {
+                console.error('Error loading themes:', err);
+            }
+        },
+        
+        async loadCurrentTheme() {
+            try {
+                // Check if user has a saved theme preference in localStorage
+                const savedThemeId = localStorage.getItem('selected_theme_id');
+                if (savedThemeId) {
+                    this.selectedThemeId = parseInt(savedThemeId);
+                    await this.loadThemeDetails(this.selectedThemeId);
+                } else {
+                    // Load default theme
+                    const response = await fetch('/api/settings/themes/default/', {
+                        headers: {
+                            'Authorization': `Bearer ${sessionStorage.getItem('access_token') || ''}`,
+                            'Content-Type': 'application/json'
+                        },
+                        credentials: 'include'
+                    });
+                    
+                    if (response.ok) {
+                        const data = await response.json();
+                        if (data.success && data.data) {
+                            this.selectedThemeId = data.data.id;
+                            this.selectedTheme = data.data;
+                            this.selectedThemeDescription = data.data.description;
+                        }
+                    }
+                }
+            } catch (err) {
+                console.error('Error loading current theme:', err);
+            }
+        },
+        
+        async loadThemeDetails(themeId) {
+            try {
+                const response = await fetch(`/api/settings/themes/${themeId}/`, {
+                    headers: {
+                        'Authorization': `Bearer ${sessionStorage.getItem('access_token') || ''}`,
+                        'Content-Type': 'application/json'
+                    },
+                    credentials: 'include'
+                });
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    if (data.success && data.data) {
+                        this.selectedTheme = data.data;
+                        this.selectedThemeDescription = data.data.description;
+                    }
+                }
+            } catch (err) {
+                console.error('Error loading theme details:', err);
+            }
+        },
+        
+        async previewTheme() {
+            if (this.selectedThemeId) {
+                await this.loadThemeDetails(this.selectedThemeId);
+            }
+        },
+        
+        async applyTheme() {
+            if (!this.selectedThemeId) {
+                return;
+            }
+            
+            this.applyingTheme = true;
+            this.successMessage = null;
+            this.errorMessage = null;
+            
+            try {
+                // Save theme preference to localStorage
+                localStorage.setItem('selected_theme_id', this.selectedThemeId);
+                localStorage.setItem('selected_theme', JSON.stringify(this.selectedTheme));
+                
+                this.successMessage = 'Theme applied successfully! Refreshing page...';
+                
+                // Reload page to apply theme
+                setTimeout(() => {
+                    window.location.reload();
+                }, 1000);
+            } catch (err) {
+                this.errorMessage = 'Failed to apply theme: ' + err.message;
+                this.applyingTheme = false;
+            }
         },
         
         async loadSettings() {

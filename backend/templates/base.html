@@ -24,26 +24,179 @@
     <!-- TailwindCSS CDN -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
+        // Load theme configuration from localStorage or use default
+        const savedTheme = localStorage.getItem('selected_theme');
+        let themeColors = null;
+        
+        if (savedTheme) {
+            try {
+                const theme = JSON.parse(savedTheme);
+                themeColors = theme.colors;
+            } catch (e) {
+                console.error('Failed to parse saved theme:', e);
+            }
+        }
+        
+        // Default theme colors (Form Builder theme)
+        const defaultColors = {
+            primary: {
+                50: '#eff6ff',
+                100: '#dbeafe',
+                200: '#bfdbfe',
+                300: '#93c5fd',
+                400: '#60a5fa',
+                500: '#3b82f6',
+                600: '#2563eb',
+                700: '#1d4ed8',
+                800: '#1e40af',
+                900: '#1e3a8a',
+            }
+        };
+        
+        // Use theme colors if available, otherwise default
+        let primaryColors = defaultColors.primary;
+        if (themeColors && themeColors.primary_50) {
+            primaryColors = {
+                50: themeColors.primary_50,
+                100: themeColors.primary_100,
+                200: themeColors.primary_200,
+                300: themeColors.primary_300,
+                400: themeColors.primary_400,
+                500: themeColors.primary_500,
+                600: themeColors.primary_600,
+                700: themeColors.primary_700,
+                800: themeColors.primary_800,
+                900: themeColors.primary_900,
+            };
+        }
+        
         tailwind.config = {
             theme: {
                 extend: {
                     colors: {
-                        primary: {
-                            50: '#eff6ff',
-                            100: '#dbeafe',
-                            200: '#bfdbfe',
-                            300: '#93c5fd',
-                            400: '#60a5fa',
-                            500: '#3b82f6',
-                            600: '#2563eb',
-                            700: '#1d4ed8',
-                            800: '#1e40af',
-                            900: '#1e3a8a',
-                        }
+                        primary: primaryColors
                     }
                 }
             }
+        };
+    </script>
+    
+    <!-- Dynamic Theme Styles -->
+    <style id="dynamic-theme-styles">
+        :root {
+            /* Load theme CSS variables dynamically */
         }
+    </style>
+    <script>
+        // Inject theme CSS variables into the page
+        (function() {
+            const savedTheme = localStorage.getItem('selected_theme');
+            if (!savedTheme) return;
+            
+            try {
+                const theme = JSON.parse(savedTheme);
+                const colors = theme.colors;
+                
+                let cssVars = ':root {\n';
+                
+                // Convert theme colors to CSS variables
+                for (const [key, value] of Object.entries(colors)) {
+                    // Convert snake_case to kebab-case
+                    const cssKey = key.replace(/_/g, '-');
+                    cssVars += `  --${cssKey}: ${value};\n`;
+                }
+                
+                cssVars += '}\n';
+                
+                // Apply theme-specific styles
+                if (theme.slug === 'dark-dashboard') {
+                    cssVars += `
+body {
+    background-color: var(--background, #0f172a);
+    color: var(--text, #e2e8f0);
+}
+
+.bg-white {
+    background-color: var(--card-bg, #1e293b) !important;
+}
+
+.bg-gray-50 {
+    background-color: var(--background, #0f172a) !important;
+}
+
+.text-gray-900 {
+    color: var(--text, #e2e8f0) !important;
+}
+
+.text-gray-700 {
+    color: var(--text, #e2e8f0) !important;
+}
+
+.text-gray-500 {
+    color: var(--text-secondary, #94a3b8) !important;
+}
+
+.border-gray-200 {
+    border-color: var(--border, #334155) !important;
+}
+
+.border-gray-300 {
+    border-color: var(--border-dark, #475569) !important;
+}
+
+.bg-gray-100:hover, .hover\\:bg-gray-100:hover {
+    background-color: var(--hover-bg, rgba(11, 101, 198, 0.1)) !important;
+}
+
+/* Sidebar styles for dark theme */
+aside {
+    background-color: var(--sidebar-bg, #1e293b) !important;
+    color: var(--sidebar-text, #e2e8f0) !important;
+}
+
+/* Header styles for dark theme */
+header {
+    background-color: var(--header-bg, #1e293b) !important;
+    border-color: var(--header-border, #334155) !important;
+}
+
+/* Card styles for dark theme */
+.bg-white.rounded-xl {
+    background: var(--card-gradient, linear-gradient(135deg, #112240 0%, #1A3156 100%)) !important;
+}
+
+/* Input styles for dark theme */
+input:not([type="checkbox"]):not([type="radio"]),
+textarea,
+select {
+    background-color: var(--card-bg, #1e293b) !important;
+    border-color: var(--border, #334155) !important;
+    color: var(--text, #e2e8f0) !important;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):focus,
+textarea:focus,
+select:focus {
+    border-color: var(--primary-600, #2563eb) !important;
+}
+
+/* Table styles for dark theme */
+table thead {
+    background: var(--table-header, linear-gradient(90deg, #2563eb, #3b82f6)) !important;
+}
+
+table tbody tr:hover {
+    background-color: var(--table-row-hover, rgba(11, 101, 198, 0.05)) !important;
+}
+`;
+                }
+                
+                // Inject the styles
+                document.getElementById('dynamic-theme-styles').textContent = cssVars;
+            } catch (e) {
+                console.error('Failed to apply theme:', e);
+            }
+        })();
     </script>
     
     <!-- Alpine.js for interactivity -->

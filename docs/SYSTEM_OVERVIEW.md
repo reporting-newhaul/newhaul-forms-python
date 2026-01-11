@@ -33,7 +33,7 @@ python manage.py runserver
 | `webhooks` | Submission notifications with HMAC signatures and retry logic | `models.py`, `views.py` |
 | `database_actions` | Write form data to external databases with transformations | `models.py`, `sql_builder.py` |
 | `analytics` | Response analytics and charts | `views.py` |
-| `settings` | System-wide settings (email, defaults) | `models.py` |
+| `settings` | System-wide settings, UI themes, background images | `models.py`, `views.py` |
 | `core` | Shared utilities: permissions, email, notifications engine | `notifications.py`, `email.py` |
 
 ### Frontend Templates (`backend/templates/`)
@@ -194,6 +194,42 @@ DataSource
 ├── is_public, allowed_users (M2M)
 ├── cache_ttl, cached_data, last_cached
 ```
+
+### UI Themes
+
+```
+Theme
+├── name, slug (unique)
+├── description
+├── colors (JSON: color scheme configuration)
+│   ├── background, text, text_secondary
+│   ├── primary_50 through primary_900 (color scale)
+│   ├── sidebar_bg, sidebar_text, sidebar_active_bg, sidebar_active_text
+│   ├── header_bg, header_border
+│   ├── card_bg, card_border, card_gradient
+│   ├── success, warning, error, info
+│   ├── border, border_dark
+│   └── hover_bg, focus_ring
+├── is_active (available for selection)
+├── is_default (default theme for new users)
+├── is_system (protected, cannot be deleted)
+├── font_family (CSS font-family value)
+└── custom_css (optional advanced styling)
+
+DefaultBackgroundImage
+├── name, image (uploaded file)
+├── is_active, sort_order
+└── uploaded_by (User)
+```
+
+**Built-in Themes:**
+- **Form Builder** (default): Light theme with blue accents
+- **Dark Dashboard**: Dark slate with blue gradients, cyan highlights
+
+**User Theme Selection:**
+- Stored in browser localStorage per user
+- Applied via CSS variables injected in base.html
+- Tailwind config dynamically updated with theme colors
 
 ### User Roles
 
@@ -424,6 +460,20 @@ DataSource
 - `POST /api/approvals/{id}/approve/` - Approve step
 - `POST /api/approvals/{id}/reject/` - Reject step
 
+### Settings & Themes
+- `GET /api/settings/` - System settings (admin)
+- `PATCH /api/settings/` - Update settings (admin)
+- `GET /api/settings/public/` - Public settings (no auth)
+- `GET /api/settings/themes/` - List available themes
+- `GET /api/settings/themes/{id}/` - Get theme details
+- `GET /api/settings/themes/default/` - Get default theme
+- `GET /api/settings/themes/slug/{slug}/` - Get theme by slug
+- `POST /api/settings/themes/` - Create theme (admin)
+- `PATCH /api/settings/themes/{id}/` - Update theme (admin)
+- `DELETE /api/settings/themes/{id}/` - Delete theme (admin, non-system only)
+- `GET /api/settings/background-images/` - List background images (admin)
+- `GET /api/settings/background-images/active/` - List active images (all users)
+
 ---
 
 ## File Structure
@@ -441,7 +491,7 @@ backend/
 │   ├── webhooks/          # Webhook delivery
 │   ├── database_actions/  # Database write actions
 │   ├── analytics/         # Analytics views
-│   ├── settings/          # System settings
+│   ├── settings/          # System settings, UI themes, background images
 │   └── core/              # Shared: permissions, email, notifications
 ├── formbuilder/
 │   ├── settings/          # Django settings (base, dev, prod)

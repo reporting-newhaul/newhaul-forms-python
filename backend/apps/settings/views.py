@@ -1,10 +1,11 @@
 # =============================================================================
 # Form Builder - Settings Views
 # Created: 2025-12-08
-# Updated: 2026-01-08
+# Updated: 2026-01-11
 # Changes:
+# - Added Theme API views (2026-01-11)
 # - Added DefaultBackgroundImage API views (2026-01-08)
-# Description: API views for system settings and default background images
+# Description: API views for system settings, themes, and background images
 # =============================================================================
 """
 Settings API views.
@@ -12,6 +13,7 @@ Settings API views.
 Provides endpoints for:
 - Retrieving system settings (public and admin)
 - Updating system settings (admin only)
+- Managing UI themes (all users can list/view, admin can CRUD)
 - Managing default background images (admin only)
 """
 
@@ -20,17 +22,20 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.parsers import MultiPartParser, FormParser
+from rest_framework.decorators import action
 from drf_spectacular.utils import extend_schema, OpenApiResponse
 
 from apps.core.permissions import IsAdmin
 from apps.core.mixins import SuccessResponseMixin
-from .models import SystemSettings, DefaultBackgroundImage
+from .models import SystemSettings, DefaultBackgroundImage, Theme
 from .serializers import (
     SystemSettingsSerializer, 
     PublicSettingsSerializer,
     DefaultBackgroundImageSerializer,
     DefaultBackgroundImageCreateSerializer,
-    DefaultBackgroundImageListSerializer
+    DefaultBackgroundImageListSerializer,
+    ThemeSerializer,
+    ThemeListSerializer
 )
 
 
@@ -297,4 +302,233 @@ class ActiveBackgroundImagesView(SuccessResponseMixin, APIView):
         """
         images = DefaultBackgroundImage.objects.filter(is_active=True)
         serializer = DefaultBackgroundImageListSerializer(images, many=True)
+        return self.success_response(data=serializer.data)
+
+
+class ThemeViewSet(SuccessResponseMixin, viewsets.ModelViewSet):
+    """
+    ViewSet for managing UI themes.
+    
+    All authenticated users can list and retrieve themes.
+    Only admins can create, update, or delete themes.
+    
+    Endpoints:
+        GET    /api/settings/themes/           - List all active themes
+        POST   /api/settings/themes/           - Create new theme (admin only)
+        GET    /api/settings/themes/{id}/      - Get theme details
+        GET    /api/settings/themes/{slug}/    - Get theme by slug
+        PUT    /api/settings/themes/{id}/      - Update theme (admin only)
+        PATCH  /api/settings/themes/{id}/      - Partial update (admin only)
+        DELETE /api/settings/themes/{id}/      - Delete theme (admin only, non-system)
+        GET    /api/settings/themes/default/   - Get default theme
+    """
+    
+    queryset = Theme.objects.filter(is_active=True)
+    serializer_class = ThemeSerializer
+    lookup_field = 'id'
+    
+    def get_permissions(self):
+        """
+        Get permissions based on action.
+        
+        List and retrieve are open to authenticated users.
+        Create, update, delete require admin.
+        
+        @return: List of permission classes.
+        """
+        if self.action in ['list', 'retrieve', 'get_by_slug', 'get_default']:
+            return [IsAuthenticated()]
+        return [IsAuthenticated(), IsAdmin()]
+    
+    def get_serializer_class(self):
+        """
+        Get appropriate serializer based on action.
+        
+        @return: Serializer class.
+        """
+        if self.action == 'list':
+            return ThemeListSerializer
+        return ThemeSerializer
+    
+    @extend_schema(
+        responses={
+            200: OpenApiResponse(
+                response=ThemeListSerializer(many=True),
+                description='List of active themes'
+            ),
+        },
+        description='List all active themes available for selection'
+    )
+    def list(self, request, *args, **kwargs):
+        """
+        List all active themes.
+        
+        @param request: The incoming request.
+        @return: Response with list of themes.
+        """
+        queryset = self.get_queryset().order_by('-is_default', 'name')
+        serializer = self.get_serializer(queryset, many=True)
+        return self.success_response(data=serializer.data)
+    
+    @extend_schema(
+        responses={
+            200: OpenApiResponse(
+                response=ThemeSerializer,
+                description='Theme details'
+            ),
+            404: OpenApiResponse(description='Theme not found'),
+        },
+        description='Get detailed theme configuration by ID'
+    )
+    def retrieve(self, request, *args, **kwargs):
+        """
+        Get theme details.
+        
+        @param request: The incoming request.
+        @return: Response with theme details.
+        """
+        instance = self.get_object()
+        serializer = self.get_serializer(instance)
+        return self.success_response(data=serializer.data)
+    
+    @extend_schema(
+        request=ThemeSerializer,
+        responses={
+            201: OpenApiResponse(
+                response=ThemeSerializer,
+                description='Theme created'
+            ),
+        },
+        description='Create a new theme (admin only)'
+    )
+    def create(self, request, *args, **kwargs):
+        """
+        Create a new theme.
+        
+        @param request: The incoming request.
+        @return: Response with created theme data.
+        """
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        
+        return self.created_response(
+            data=serializer.data,
+            message='Theme created successfully.'
+        )
+    
+    @extend_schema(
+        request=ThemeSerializer,
+        responses={
+            200: OpenApiResponse(
+                response=ThemeSerializer,
+                description='Theme updated'
+            ),
+        },
+        description='Update a theme (admin only)'
+    )
+    def update(self, request, *args, **kwargs):
+        """
+        Update a theme.
+        
+        @param request: The incoming request.
+        @return: Response with updated theme data.
+        """
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        
+        return self.success_response(
+            data=serializer.data,
+            message='Theme updated successfully.'
+        )
+    
+    @extend_schema(
+        responses={
+            204: OpenApiResponse(description='Theme deleted'),
+            400: OpenApiResponse(description='Cannot delete system theme'),
+        },
+        description='Delete a theme (admin only, cannot delete system themes)'
+    )
+    def destroy(self, request, *args, **kwargs):
+        """
+        Delete a theme.
+        
+        System themes cannot be deleted.
+        
+        @param request: The incoming request.
+        @return: No content response.
+        """
+        instance = self.get_object()
+        
+        if instance.is_system:
+            return Response(
+                {'error': {'message': 'System themes cannot be deleted'}},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        instance.delete()
+        return self.no_content_response()
+    
+    @extend_schema(
+        responses={
+            200: OpenApiResponse(
+                response=ThemeSerializer,
+                description='Default theme'
+            ),
+        },
+        description='Get the default theme configuration'
+    )
+    @action(detail=False, methods=['get'], url_path='default')
+    def get_default(self, request):
+        """
+        Get the default theme.
+        
+        @param request: The incoming request.
+        @return: Response with default theme.
+        """
+        try:
+            theme = Theme.objects.get(is_default=True, is_active=True)
+        except Theme.DoesNotExist:
+            # Fallback to first active theme if no default set
+            theme = Theme.objects.filter(is_active=True).first()
+            if not theme:
+                return Response(
+                    {'error': {'message': 'No themes available'}},
+                    status=status.HTTP_404_NOT_FOUND
+                )
+        
+        serializer = ThemeSerializer(theme)
+        return self.success_response(data=serializer.data)
+    
+    @extend_schema(
+        responses={
+            200: OpenApiResponse(
+                response=ThemeSerializer,
+                description='Theme found by slug'
+            ),
+            404: OpenApiResponse(description='Theme not found'),
+        },
+        description='Get theme by slug identifier'
+    )
+    @action(detail=False, methods=['get'], url_path='slug/(?P<slug>[^/.]+)')
+    def get_by_slug(self, request, slug=None):
+        """
+        Get theme by slug.
+        
+        @param request: The incoming request.
+        @param slug: Theme slug.
+        @return: Response with theme details.
+        """
+        try:
+            theme = Theme.objects.get(slug=slug, is_active=True)
+        except Theme.DoesNotExist:
+            return Response(
+                {'error': {'message': f'Theme with slug "{slug}" not found'}},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        
+        serializer = ThemeSerializer(theme)
         return self.success_response(data=serializer.data)

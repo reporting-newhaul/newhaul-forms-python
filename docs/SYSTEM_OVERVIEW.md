@@ -451,16 +451,20 @@ backend/
 └── uploads/               # Uploaded files
 
 docs/
+├── README.md              # Project readme
+├── SYSTEM_OVERVIEW.md     # This file
 ├── api.md                 # API documentation
 ├── deployment.md          # Deployment guide
 ├── prd.md                 # Product requirements
 ├── ROLE_PERMISSIONS.md    # Role permissions matrix
-├── DEFAULT_VALUES_FEATURE.md           # Default values documentation
-├── CONDITIONAL_BLOCKS_FEATURE.md       # Conditional email blocks
-├── DATABASE_ACTIONS_FINAL_SUMMARY.md   # Database actions guide
-├── WEBHOOK_IMPLEMENTATION_SUMMARY.md   # Webhooks guide
-├── CASCADING_TEXT_FIELDS_FEATURE.md    # Cascading text fields
-├── MULTI_COLUMN_DATASOURCE_FEATURE.md  # Multi-column datasources
+├── NOTIFICATIONS.md       # Email notifications
+├── CONDITIONAL_BLOCKS.md  # Dynamic email content
+├── DEFAULT_VALUES.md      # Pre-fill fields with merge tags
+├── BRANCHING_LOGIC.md     # Show/hide, jump rules
+├── DATASOURCES.md         # Dynamic dropdowns
+├── DATABASE_ACTIONS.md    # Write to external DBs
+├── WEBHOOKS.md            # HTTP notifications
+├── APPROVALS.md           # Approval workflows
 ```
 
 ---
@@ -468,7 +472,7 @@ docs/
 ## Testing
 
 ### Test Plan Location
-`COMPREHENSIVE_TEST_PLAN.md` - 156+ manual tests across 8 phases + integration tests
+`docs/COMPREHENSIVE_TEST_PLAN.md` - 156+ manual tests across 8 phases + integration tests
 
 ### Run Tests
 ```bash
@@ -566,30 +570,30 @@ pytest --cov=apps --cov-report=html
 - Syntax: `[if field:123 is "value"]content[else]alternate[/if]`
 - Operators: is, isnot, contains, greater_than, less_than, is_empty, etc.
 - Nested conditions supported
-- Documentation: `docs/CONDITIONAL_BLOCKS_FEATURE.md`
+- Documentation: `docs/CONDITIONAL_BLOCKS.md`
 
 ### Default Values Feature (2026-01-09)
 - Pre-fill form fields with static values or merge tags
 - User merge tags: `{user:email}`, `{user:name}`, etc.
 - Form merge tags: `{form:title}`, `{form:id}`
 - Date/time: `{today}`, `{time}`, `{date:Y-m-d}`
-- Documentation: `docs/DEFAULT_VALUES_FEATURE.md`
+- Documentation: `docs/DEFAULT_VALUES.md`
 
 ### Cascading Text Fields (2026-01-09)
 - Auto-fill text fields from datasource results
 - Multi-column datasource support
 - Read-only option for auto-filled fields
-- Documentation: `docs/CASCADING_TEXT_FIELDS_FEATURE.md`
+- Documentation: `docs/DATASOURCES.md`
 
 ### Webhooks Frontend (2026-01-07)
 - Full webhook management UI in form builder
 - Test webhook functionality
 - Delivery logs with status and response details
-- Documentation: `docs/WEBHOOK_IMPLEMENTATION_SUMMARY.md`
+- Documentation: `docs/WEBHOOKS.md`
 
 ### Database Actions (2026-01-07)
 - Write form data to external databases
 - 27 data transformations
 - 15 condition operators
 - Admin UI at `/data-management/database-actions/`
-- Documentation: `docs/DATABASE_ACTIONS_FINAL_SUMMARY.md`
+- Documentation: `docs/DATABASE_ACTIONS.md`

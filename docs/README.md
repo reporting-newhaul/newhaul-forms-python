@@ -208,17 +208,20 @@ form-builder/
 │   ├── docker-compose.yml
 │   └── nginx/                 # Nginx configuration
 └── docs/
-    ├── prd.md                           # Product Requirements Document
-    ├── deployment.md                    # Deployment Guide
-    ├── api.md                           # API Reference
-    ├── SYSTEM_OVERVIEW.md               # System overview and architecture
-    ├── ROLE_PERMISSIONS.md              # Role permissions matrix
-    ├── DEFAULT_VALUES_FEATURE.md        # Default values documentation
-    ├── CONDITIONAL_BLOCKS_FEATURE.md    # Conditional email blocks
-    ├── DATABASE_ACTIONS_FINAL_SUMMARY.md # Database actions guide
-    ├── WEBHOOK_IMPLEMENTATION_SUMMARY.md # Webhooks guide
-    ├── CASCADING_TEXT_FIELDS_FEATURE.md  # Cascading text fields
-    └── MULTI_COLUMN_DATASOURCE_FEATURE.md # Multi-column datasources
+    ├── README.md              # This file
+    ├── SYSTEM_OVERVIEW.md     # System architecture
+    ├── prd.md                 # Product requirements
+    ├── api.md                 # API reference
+    ├── deployment.md          # Docker deployment
+    ├── ROLE_PERMISSIONS.md    # Role permissions matrix
+    ├── NOTIFICATIONS.md       # Email notifications
+    ├── CONDITIONAL_BLOCKS.md  # Dynamic email content
+    ├── DEFAULT_VALUES.md      # Pre-fill fields
+    ├── BRANCHING_LOGIC.md     # Show/hide, jump rules
+    ├── DATASOURCES.md         # Dynamic dropdowns
+    ├── DATABASE_ACTIONS.md    # Write to external DBs
+    ├── WEBHOOKS.md            # HTTP notifications
+    └── APPROVALS.md           # Approval workflows
 ```
 
 ---
@@ -349,21 +352,21 @@ Content-Type: application/json
 ## 📖 Documentation
 
 ### Core Documentation
-- [System Overview](docs/SYSTEM_OVERVIEW.md) — Quick reference guide to the codebase
-- [Product Requirements Document](docs/prd.md) — Full PRD with specifications
-- [API Reference](docs/api.md) — Complete API documentation
-- [Deployment Guide](docs/deployment.md) — Docker deployment instructions
-- [Role Permissions](docs/ROLE_PERMISSIONS.md) — Role permissions matrix
+- [System Overview](SYSTEM_OVERVIEW.md) — Quick reference guide to the codebase
+- [Product Requirements Document](prd.md) — Full PRD with specifications
+- [API Reference](api.md) — Complete API documentation
+- [Deployment Guide](deployment.md) — Docker deployment instructions
+- [Role Permissions](ROLE_PERMISSIONS.md) — Role permissions matrix
 
 ### Feature Documentation
-- [Default Values Feature](docs/DEFAULT_VALUES_FEATURE.md) — Pre-fill fields with merge tags
-- [Default Values Quick Start](docs/DEFAULT_VALUES_QUICK_START.md) — 5-minute guide
-- [Conditional Blocks](docs/CONDITIONAL_BLOCKS_FEATURE.md) — Dynamic email content
-- [Conditional Blocks Quick Reference](docs/CONDITIONAL_BLOCKS_QUICK_REFERENCE.md) — Operator cheat sheet
-- [Database Actions](docs/DATABASE_ACTIONS_FINAL_SUMMARY.md) — Write data to external DBs
-- [Webhooks](docs/WEBHOOK_IMPLEMENTATION_SUMMARY.md) — Webhook configuration guide
-- [Cascading Text Fields](docs/CASCADING_TEXT_FIELDS_FEATURE.md) — Auto-fill text from datasources
-- [Multi-Column Datasources](docs/MULTI_COLUMN_DATASOURCE_FEATURE.md) — Populate multiple fields
+- [Email Notifications](NOTIFICATIONS.md) — Email alerts with merge tags and routing
+- [Conditional Blocks](CONDITIONAL_BLOCKS.md) — Dynamic email content
+- [Default Values](DEFAULT_VALUES.md) — Pre-fill fields with merge tags
+- [Branching Logic](BRANCHING_LOGIC.md) — Show/hide, jump, autofill rules
+- [Data Sources](DATASOURCES.md) — Dynamic dropdowns and cascading fields
+- [Database Actions](DATABASE_ACTIONS.md) — Write data to external DBs
+- [Webhooks](WEBHOOKS.md) — HTTP notifications on form events
+- [Approval Workflows](APPROVALS.md) — Multi-step approval chains
 
 ---
 

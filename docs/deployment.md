@@ -1,8 +1,13 @@
 # Form Builder - Deployment Guide
-
-> **Last Updated:** 2025-12-07
+<!-- Updated: 2026-01-11 -->
 
 This guide covers deploying Form Builder using Docker in on-premises or cloud environments.
+
+**Docker deployment includes 4 services:**
+- **app** - Django application with Gunicorn
+- **nginx** - Reverse proxy (ports 80/443)
+- **db** - MySQL 8.0 database
+- **redis** - Redis 7 cache
 
 ---
 
@@ -63,31 +68,35 @@ Edit `.env` with your settings:
 
 ```env
 # Django Settings
-SECRET_KEY=your-very-long-random-secret-key-here
+SECRET_KEY=your-super-secret-key-change-in-production
 DEBUG=False
-ALLOWED_HOSTS=your-domain.com,localhost
-
-# Database
-DB_HOST=db
-DB_PORT=3306
-DB_NAME=formbuilder
-DB_USER=formbuilder
-DB_PASSWORD=strong-password-here
-DB_ROOT_PASSWORD=strong-root-password-here
-
-# Redis
-REDIS_URL=redis://redis:6379/0
-
-# Site URL (for emails and links)
+ALLOWED_HOSTS=localhost,127.0.0.1,your-domain.com
 SITE_URL=https://your-domain.com
 
-# Email (optional)
+# Database (MySQL container)
+DB_ROOT_PASSWORD=strong-root-password-here
+DB_PASSWORD=strong-password-here
+
+# Ports
+HTTP_PORT=80
+HTTPS_PORT=443
+
+# Email (SMTP)
 EMAIL_HOST=smtp.your-provider.com
 EMAIL_PORT=587
 EMAIL_HOST_USER=your-email@domain.com
 EMAIL_HOST_PASSWORD=your-email-password
+EMAIL_USE_TLS=True
 DEFAULT_FROM_EMAIL=noreply@your-domain.com
+
+# File Upload
+MAX_FILE_SIZE=5242880
+
+# Security
+CSRF_TRUSTED_ORIGINS=http://localhost,https://your-domain.com
 ```
+
+> **Note:** Database host/port/name/user are configured in `docker-compose.yml`, not `.env`. Only passwords are in `.env` for security.
 
 ### 3. Start Services
 
@@ -101,12 +110,11 @@ docker-compose up -d
 # Run database migrations
 docker-compose exec app python manage.py migrate
 
-# Collect static files
-docker-compose exec app python manage.py collectstatic --noinput
-
 # Create admin user
 docker-compose exec app python manage.py createsuperuser
 ```
+
+> **Note:** Static files are collected automatically during Docker build (see Dockerfile).
 
 ### 5. Access the Application
 
@@ -129,27 +137,24 @@ docker-compose exec app python manage.py createsuperuser
 |----------|-------------|---------|----------|
 | `SECRET_KEY` | Django secret key (50+ chars) | - | ✅ |
 | `DEBUG` | Enable debug mode | `False` | |
-| `ALLOWED_HOSTS` | Comma-separated allowed hosts | `localhost` | |
+| `ALLOWED_HOSTS` | Comma-separated allowed hosts | `localhost,127.0.0.1` | |
 | `SITE_URL` | Public URL for links/emails | `http://localhost` | |
-| `TIME_ZONE` | Server timezone | `UTC` | |
 
 #### Database
 
 | Variable | Description | Default | Required |
 |----------|-------------|---------|----------|
-| `DB_HOST` | MySQL host | `db` | |
-| `DB_PORT` | MySQL port | `3306` | |
-| `DB_NAME` | Database name | `formbuilder` | |
-| `DB_USER` | Database user | `formbuilder` | |
-| `DB_PASSWORD` | Database password | - | ✅ |
-| `DB_ROOT_PASSWORD` | Root password | - | ✅ |
+| `DB_ROOT_PASSWORD` | MySQL root password | - | ✅ |
+| `DB_PASSWORD` | MySQL formbuilder user password | - | ✅ |
 
-#### Redis Cache
+> **Note:** Database name (`formbuilder`), user (`formbuilder`), host (`db`), and port (`3306`) are set in `docker-compose.yml`.
+
+#### Ports
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `REDIS_URL` | Redis connection URL | `redis://redis:6379/0` |
-| `CACHE_TTL` | Default cache TTL (seconds) | `300` |
+| `HTTP_PORT` | HTTP port mapping | `80` |
+| `HTTPS_PORT` | HTTPS port mapping | `443` |
 
 #### Email
 
@@ -166,9 +171,13 @@ docker-compose exec app python manage.py createsuperuser
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `UPLOAD_DIR` | Upload directory path | `/app/uploads` |
-| `MAX_FILE_SIZE` | Max file size (bytes) | `10485760` (10MB) |
-| `ALLOWED_FILE_TYPES` | Allowed MIME types | `image/*,application/pdf` |
+| `MAX_FILE_SIZE` | Max file size (bytes) | `5242880` (5MB) |
+
+#### Security
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `CSRF_TRUSTED_ORIGINS` | Comma-separated trusted origins | `http://localhost` |
 
 ---
 
@@ -232,16 +241,15 @@ openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
 
 To use an external MySQL server instead of the Docker container:
 
-1. Update `.env`:
-```env
-DB_HOST=your-mysql-server.com
-DB_PORT=3306
-DB_NAME=formbuilder
-DB_USER=formbuilder_user
-DB_PASSWORD=your-password
+1. Update `docker-compose.yml` app environment:
+```yaml
+services:
+  app:
+    environment:
+      - DATABASE_URL=mysql://formbuilder_user:your-password@your-mysql-server.com:3306/formbuilder
 ```
 
-2. Create database and user:
+2. Create database and user on external server:
 ```sql
 CREATE DATABASE formbuilder CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER 'formbuilder_user'@'%' IDENTIFIED BY 'your-password';
@@ -249,7 +257,7 @@ GRANT ALL PRIVILEGES ON formbuilder.* TO 'formbuilder_user'@'%';
 FLUSH PRIVILEGES;
 ```
 
-3. Remove `db` service from `docker-compose.yml` if not needed.
+3. Remove or comment out `db` service and `depends_on: db` from `docker-compose.yml`.
 
 ### MySQL Tuning
 
@@ -303,9 +311,27 @@ EMAIL_USE_TLS=True
 
 ## File Storage
 
-### Local Storage (Default)
+### Docker Volumes
 
-Files are stored in `/app/uploads` inside the container, mounted to `./uploads` on the host.
+The deployment uses Docker volumes for persistent storage:
+
+| Volume | Purpose | Container Path |
+|--------|---------|----------------|
+| `mysql_data` | Database files | `/var/lib/mysql` |
+| `redis_data` | Redis persistence | `/data` |
+| `static_volume` | Static files | `/app/static` |
+| `media_volume` | Uploaded files | `/app/media` |
+| `logs_volume` | Application logs | `/app/logs` |
+
+### Backup Volumes
+
+```bash
+# List volumes
+docker volume ls | grep formbuilder
+
+# Backup media files
+docker run --rm -v formbuilder_media_volume:/data -v $(pwd):/backup alpine tar -czvf /backup/media_backup.tar.gz /data
+```
 
 ### Cloud Storage (Future)
 
@@ -350,13 +376,21 @@ upstream app_servers {
 
 ### Gunicorn Workers
 
-Edit `docker/Dockerfile`:
+Default in `docker/Dockerfile`:
 
 ```dockerfile
-CMD ["gunicorn", "--workers", "8", "--threads", "2", ...]
+CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "4", "--threads", "2", "--timeout", "120", "formbuilder.wsgi:application"]
 ```
 
 **Formula:** `workers = 2 × CPU_CORES + 1`
+
+To increase workers, edit Dockerfile or override with environment:
+```yaml
+# docker-compose.override.yml
+services:
+  app:
+    command: gunicorn --bind 0.0.0.0:8000 --workers 8 --threads 2 formbuilder.wsgi:application
+```
 
 ---
 
@@ -382,13 +416,23 @@ docker-compose logs -f app
 docker-compose logs --tail=100 app
 ```
 
-### Log Locations (inside container)
+### Log Locations
 
-| Log | Path |
-|-----|------|
-| Django | `/app/logs/django.log` |
-| Gunicorn | `/app/logs/gunicorn.log` |
-| Access | `/app/logs/access.log` |
+| Log | Path | Access |
+|-----|------|--------|
+| Application | `/app/logs/` | `docker-compose logs app` |
+| Nginx | Container stdout | `docker-compose logs nginx` |
+| MySQL | Container stdout | `docker-compose logs db` |
+| Redis | Container stdout | `docker-compose logs redis` |
+
+### Container Health Status
+
+```bash
+# Check all services
+docker-compose ps
+
+# Output shows health status for each container
+```
 
 ### Metrics (Optional)
 
@@ -423,14 +467,20 @@ find $BACKUP_DIR -name "db_*.sql.gz" -mtime +30 -delete
 ### Database Restore
 
 ```bash
-gunzip backup_20231207.sql.gz
-docker-compose exec -T db mysql -u root -p formbuilder < backup_20231207.sql
+gunzip db_20260111_120000.sql.gz
+docker-compose exec -T db mysql -u root -p$DB_ROOT_PASSWORD formbuilder < db_20260111_120000.sql
 ```
 
 ### File Uploads Backup
 
 ```bash
-tar -czvf uploads_backup_$(date +%Y%m%d).tar.gz ./uploads/
+# Backup media volume
+docker run --rm -v formbuilder_media_volume:/data -v $(pwd):/backup alpine \
+  tar -czvf /backup/media_$(date +%Y%m%d).tar.gz /data
+
+# Restore media volume
+docker run --rm -v formbuilder_media_volume:/data -v $(pwd):/backup alpine \
+  tar -xzvf /backup/media_20260111.tar.gz -C /
 ```
 
 ---
@@ -466,16 +516,21 @@ docker-compose logs db
 
 ### Static Files Not Loading
 
+Static files are collected during Docker build. If missing:
+
 ```bash
-docker-compose exec app python manage.py collectstatic --noinput
+# Rebuild the app container
+docker-compose build app
+docker-compose up -d app
 docker-compose restart nginx
 ```
 
 ### Permission Denied Errors
 
 ```bash
-# Fix upload directory permissions
-docker-compose exec app chown -R www-data:www-data /app/uploads
+# Fix directory permissions (run as root)
+docker-compose exec -u root app chown -R formbuilder:formbuilder /app/media
+docker-compose exec -u root app chown -R formbuilder:formbuilder /app/logs
 ```
 
 ### Out of Memory

@@ -1,8 +1,9 @@
 # =============================================================================
 # Form Builder - Settings URLs
 # Created: 2025-12-08
-# Updated: 2026-01-08
+# Updated: 2026-01-11
 # Changes:
+# - Fixed URL order to prevent router from blocking SystemSettingsView PATCH (2026-01-11)
 # - Added background images endpoints (2026-01-08)
 # Description: URL patterns for settings endpoints
 # =============================================================================
@@ -37,8 +38,13 @@ router = DefaultRouter()
 router.register('background-images', DefaultBackgroundImageViewSet, basename='background-images')
 
 urlpatterns = [
+    # Specific paths first
     path('public/', PublicSettingsView.as_view(), name='settings-public'),
     path('background-images/active/', ActiveBackgroundImagesView.as_view(), name='background-images-active'),
-    path('', include(router.urls)),
+    
+    # Root settings endpoint (must come before router to catch exact match)
     path('', SystemSettingsView.as_view(), name='settings'),
+    
+    # Router for background-images ViewSet (catches background-images/* paths)
+    path('', include(router.urls)),
 ]

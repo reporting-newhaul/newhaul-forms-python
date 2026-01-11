@@ -3057,6 +3057,521 @@ After completing tests, fill out this summary:
 
 ---
 
+---
+
+## 18. Conditional Blocks in Notifications
+
+**Feature:** Dynamic email content using conditional blocks (Gravity Forms-style)  
+**Status:** ✅ Implemented (2026-01-11)  
+**Documentation:** `docs/CONDITIONAL_BLOCKS_FEATURE.md`
+
+### 18.1 Basic Conditional Block Tests
+
+#### Test 18.1.1: Simple "is" Operator
+**Steps:**
+1. Create notification with: `[if field:5 is "VIP"]Welcome VIP![/if]`
+2. Submit form with field 5 = "VIP"
+3. Check email received
+
+**Expected:**
+- Email contains "Welcome VIP!"
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+
+---
+
+#### Test 18.1.2: "is" Operator - False Condition
+**Steps:**
+1. Create notification with: `[if field:5 is "VIP"]Welcome VIP![/if]`
+2. Submit form with field 5 = "Regular"
+3. Check email received
+
+**Expected:**
+- Email does NOT contain "Welcome VIP!"
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+
+---
+
+#### Test 18.1.3: Case-Insensitive Comparison
+**Steps:**
+1. Create notification with: `[if field:5 is "admin"]Admin user[/if]`
+2. Submit form with field 5 = "ADMIN"
+3. Check email received
+
+**Expected:**
+- Email contains "Admin user" (case-insensitive match)
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+
+---
+
+### 18.2 Else Block Tests
+
+#### Test 18.2.1: Else Block - True Condition
+**Steps:**
+1. Create notification with: `[if field:5 is "VIP"]VIP content[else]Regular content[/if]`
+2. Submit form with field 5 = "VIP"
+3. Check email
+
+**Expected:**
+- Email contains "VIP content"
+- Email does NOT contain "Regular content"
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+
+---
+
+#### Test 18.2.2: Else Block - False Condition
+**Steps:**
+1. Create notification with: `[if field:5 is "VIP"]VIP content[else]Regular content[/if]`
+2. Submit form with field 5 = "Regular"
+3. Check email
+
+**Expected:**
+- Email contains "Regular content"
+- Email does NOT contain "VIP content"
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+
+---
+
+### 18.3 Operator Tests
+
+#### Test 18.3.1: "contains" Operator
+**Steps:**
+1. Create notification with: `[if field:10 contains "urgent"]Priority handling[/if]`
+2. Submit form with field 10 = "This is urgent"
+3. Check email
+
+**Expected:**
+- Email contains "Priority handling"
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+
+---
+
+#### Test 18.3.2: "greater_than" Operator
+**Steps:**
+1. Create notification with: `[if field:15 greater_than "100"]High value[/if]`
+2. Submit form with field 15 = "150"
+3. Check email
+
+**Expected:**
+- Email contains "High value"
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+
+---
+
+#### Test 18.3.3: "is_empty" Operator
+**Steps:**
+1. Create notification with: `[if field:20 is_empty]No comment provided[/if]`
+2. Submit form leaving field 20 empty
+3. Check email
+
+**Expected:**
+- Email contains "No comment provided"
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+
+---
+
+#### Test 18.3.4: "is_not_empty" Operator
+**Steps:**
+1. Create notification with: `[if field:20 is_not_empty]Comment: {field:20}[/if]`
+2. Submit form with field 20 = "Some comment"
+3. Check email
+
+**Expected:**
+- Email contains "Comment: Some comment"
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+
+---
+
+### 18.4 Advanced Tests
+
+#### Test 18.4.1: Nested Conditions
+**Steps:**
+1. Create notification with:
+   ```
+   [if field:5 is "VIP"]
+   VIP Member
+   [if field:10 greater_than "1000"]
+   Platinum VIP
+   [/if]
+   [/if]
+   ```
+2. Submit form with field 5 = "VIP" and field 10 = "5000"
+3. Check email
+
+**Expected:**
+- Email contains "VIP Member"
+- Email contains "Platinum VIP"
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+
+---
+
+#### Test 18.4.2: Multiple Independent Blocks
+**Steps:**
+1. Create notification with:
+   ```
+   [if field:5 is "admin"]Admin user[/if]
+   [if field:10 is "urgent"]Urgent request[/if]
+   ```
+2. Submit form with field 5 = "admin" and field 10 = "urgent"
+3. Check email
+
+**Expected:**
+- Email contains both "Admin user" and "Urgent request"
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+
+---
+
+#### Test 18.4.3: HTML Content Preservation
+**Steps:**
+1. Create notification with:
+   ```
+   [if field:5 is "urgent"]
+   <div style="background-color: red; padding: 10px;">
+   <strong>URGENT!</strong>
+   </div>
+   [/if]
+   ```
+2. Submit form with field 5 = "urgent"
+3. Check email HTML
+
+**Expected:**
+- HTML styling preserved in email
+- Red background and bold text display correctly
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+
+---
+
+#### Test 18.4.4: Combining with Merge Tags
+**Steps:**
+1. Create notification with:
+   ```
+   [if field:5 is "VIP"]
+   Dear {field:1}, as a VIP member since {submission_date}, you receive special treatment.
+   [/if]
+   ```
+2. Submit form with field 5 = "VIP" and field 1 = "John"
+3. Check email
+
+**Expected:**
+- Merge tags processed correctly within conditional block
+- Email shows actual name and date
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+
+---
+
+### 18.5 UI Builder Tests
+
+#### Test 18.5.1: Insert Conditional Block via UI
+**Steps:**
+1. Open notification editor
+2. Click "Conditional Block" button
+3. Select field from dropdown
+4. Select operator "is"
+5. Enter value "VIP"
+6. Click "Insert Block"
+
+**Expected:**
+- Block syntax inserted into message textarea
+- Syntax is correct: `[if field:ID is "VIP"]...`
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+
+---
+
+#### Test 18.5.2: Insert Block with Else
+**Steps:**
+1. Open notification editor
+2. Click "Conditional Block" button
+3. Select field
+4. Select operator
+5. Enter value
+6. Check "Include [else] block"
+7. Click "Insert Block"
+
+**Expected:**
+- Block with [else] inserted
+- Format: `[if ...]...[else]...[/if]`
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+
+---
+
+#### Test 18.5.3: Operator Without Value (is_empty)
+**Steps:**
+1. Open conditional block builder
+2. Select field
+3. Select operator "is_empty"
+4. Verify value field is hidden
+5. Click "Insert Block"
+
+**Expected:**
+- Value field hidden for is_empty operator
+- Correct syntax inserted: `[if field:ID is_empty]`
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+
+---
+
+### 18.6 Edge Cases & Error Handling
+
+#### Test 18.6.1: Invalid Syntax - Missing Closing Tag
+**Steps:**
+1. Create notification with: `[if field:5 is "VIP"]Content`
+2. Submit form
+3. Check email
+
+**Expected:**
+- Email sent successfully (graceful degradation)
+- Invalid block ignored or shown as-is
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+
+---
+
+#### Test 18.6.2: Non-Existent Field
+**Steps:**
+1. Create notification with: `[if field:999 is "value"]Content[/if]`
+2. Submit form (field 999 doesn't exist)
+3. Check email
+
+**Expected:**
+- Email sent successfully
+- Block evaluates to false (no content shown)
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+
+---
+
+#### Test 18.6.3: Numeric Comparison with Non-Numeric Value
+**Steps:**
+1. Create notification with: `[if field:5 greater_than "100"]Content[/if]`
+2. Submit form with field 5 = "not a number"
+3. Check email
+
+**Expected:**
+- Email sent successfully
+- Block evaluates to false (no content shown)
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+
+---
+
+#### Test 18.6.4: Empty Value Comparison
+**Steps:**
+1. Create notification with: `[if field:5 is ""]Empty[else]Not empty[/if]`
+2. Submit form leaving field 5 empty
+3. Check email
+
+**Expected:**
+- Email contains "Empty"
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+
+---
+
+### 18.7 Real-World Scenarios
+
+#### Test 18.7.1: Customer Type Personalization
+**Steps:**
+1. Create form with "Customer Type" dropdown (field 5)
+2. Create notification:
+   ```
+   [if field:5 is "VIP"]
+   <h2>Welcome Back, VIP Member!</h2>
+   <p>Enjoy your exclusive benefits.</p>
+   [else]
+   <h2>Welcome!</h2>
+   <p>Thank you for your submission.</p>
+   [/if]
+   ```
+3. Submit as VIP
+4. Submit as Regular
+5. Check both emails
+
+**Expected:**
+- VIP submission shows VIP greeting
+- Regular submission shows standard greeting
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+
+---
+
+#### Test 18.7.2: Priority-Based Alert
+**Steps:**
+1. Create form with "Priority" field (field 10)
+2. Create notification:
+   ```
+   <h3>New Support Request</h3>
+   [if field:10 is "Urgent"]
+   <div style="background: #fee; border-left: 4px solid #c00; padding: 12px;">
+   ⚠️ URGENT REQUEST - IMMEDIATE ATTENTION REQUIRED
+   </div>
+   [/if]
+   <p>Priority: {field:10}</p>
+   ```
+3. Submit urgent request
+4. Check email
+
+**Expected:**
+- Urgent alert box appears in email
+- Styled with red background
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+
+---
+
+#### Test 18.7.3: Conditional Instructions
+**Steps:**
+1. Create form with "Product Type" field (field 8)
+2. Create notification:
+   ```
+   [if field:8 is "Digital Download"]
+   Your download link will be sent within 5 minutes.
+   [/if]
+   [if field:8 is "Physical Product"]
+   Your order will ship in 2-3 business days.
+   [/if]
+   ```
+3. Submit with "Digital Download"
+4. Submit with "Physical Product"
+5. Check both emails
+
+**Expected:**
+- Digital order shows download instructions
+- Physical order shows shipping instructions
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+
+---
+
+### 18.8 Performance Tests
+
+#### Test 18.8.1: Multiple Nested Blocks Performance
+**Steps:**
+1. Create notification with 10 nested conditional blocks
+2. Submit form
+3. Check notification log processing time
+
+**Expected:**
+- Email sent successfully
+- Processing time < 100ms
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+- Processing time: _____ ms
+
+---
+
+#### Test 18.8.2: Large Email with Many Blocks
+**Steps:**
+1. Create notification with 20+ conditional blocks
+2. Submit form
+3. Check email delivery
+
+**Expected:**
+- All blocks processed correctly
+- Email sent successfully
+- No timeout errors
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+
+---
+
+### 18.9 Documentation Tests
+
+#### Test 18.9.1: Documentation Accuracy
+**Steps:**
+1. Review `CONDITIONAL_BLOCKS_FEATURE.md`
+2. Test each example in documentation
+3. Verify all operators work as documented
+
+**Expected:**
+- All examples work correctly
+- Documentation matches actual behavior
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+
+---
+
+#### Test 18.9.2: Quick Reference Accuracy
+**Steps:**
+1. Review `CONDITIONAL_BLOCKS_QUICK_REFERENCE.md`
+2. Test operator cheat sheet examples
+3. Verify syntax patterns
+
+**Expected:**
+- All quick reference examples work
+- Syntax patterns are correct
+
+**Actual:**
+- [ ] Pass
+- [ ] Fail
+
+---
+
 **End of Test Plan**
 
 
@@ -3064,19 +3579,14 @@ After completing tests, fill out this summary:
 
 OTHER FEATURES:
 
-
 update notification to not only store/ send the values but also labels. e.g in a select drop down the value is a number but text in visual
 
-populate dynamic fields not just chained drop downs. read only or hidden for instance
+auto populate another field based on anser of another
 
-https://docs.gravityforms.com/using-dynamic-population/
-https://docs.gravityforms.com/populate-a-default-value/
 
 Additional Fields:
 
-enable "Other" field in drop downs
 
-https://docs.gravityforms.com/hidden/
 https://docs.gravityforms.com/chained-selects/
 https://docs.gravityforms.com/consent/
 

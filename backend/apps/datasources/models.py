@@ -303,6 +303,10 @@ class DataSource(TimeStampedModel):
         blank=True,
         help_text='Optional WHERE clause (without WHERE keyword)'
     )
+    return_all_columns = models.BooleanField(
+        default=False,
+        help_text='Return all columns from the query (for populating multiple fields)'
+    )
     
     # API-specific fields
     api_url = models.URLField(

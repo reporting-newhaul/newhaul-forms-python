@@ -1,7 +1,7 @@
 <!-- =============================================================================
      Form Builder - Dashboard / Overview
-     Updated: 2025-12-08
-     Changes: Hide stats, forms list, and quick actions for Responders
+     Updated: 2026-01-09
+     Changes: Added icon to open public form in new window from Recent Forms section
      Description: Main dashboard with forms overview and statistics
 ============================================================================= -->
 {% extends 'base.html' %}
@@ -233,9 +233,21 @@
                             <tr class="hover:bg-gray-50">
                                 <td class="px-6 py-4">
                                     <div>
-                                        <a :href="`/forms/${form.id}/edit/`" 
-                                           class="text-sm font-medium text-gray-900 hover:text-primary-600 transition-colors" 
-                                           x-text="form.title"></a>
+                                        <div class="flex items-center gap-2">
+                                            <a :href="`/forms/${form.id}/edit/`" 
+                                               class="text-sm font-medium text-gray-900 hover:text-primary-600 transition-colors" 
+                                               x-text="form.title"></a>
+                                            <a :href="`/f/${form.slug}/`" 
+                                               target="_blank"
+                                               rel="noopener noreferrer"
+                                               class="text-gray-400 hover:text-primary-600 transition-colors"
+                                               title="Open public form in new window"
+                                               x-show="form.status === 'published'">
+                                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path>
+                                                </svg>
+                                            </a>
+                                        </div>
                                         <p class="text-xs text-gray-500 line-clamp-1" x-text="form.description || 'No description'"></p>
                                     </div>
                                 </td>

@@ -1,6 +1,6 @@
 # =============================================================================
 # Form Builder - Notification Service
-# Updated: 2025-12-29
+# Updated: 2026-01-11
 # Description: Service for processing and sending form submission notifications
 # Features:
 # - Multiple notifications per form with conditional logic
@@ -8,7 +8,13 @@
 # - Send-to options: static email, form field, routing rules
 # - Conditional logic evaluation (AND/OR conditions)
 # - File attachment support for uploaded files
+# - Conditional blocks within email content (Gravity Forms-style)
 # Changes:
+# - Added conditional block support for dynamic email content (2026-01-11)
+#   * Syntax: [if field:123 is "value"]content[/if]
+#   * Supports: is, isnot, contains, not_contains, greater_than, less_than, starts_with, ends_with
+#   * Supports [else] blocks for alternate content
+#   * Nested conditions supported
 # - Improved field formatting to match response view display (2025-12-29)
 # - Signature shows "[Signature captured]" instead of base64 data
 # - File uploads show filenames, matrix/checkbox/input_table formatted nicely
@@ -22,6 +28,21 @@ Based on Gravity Forms notification system with support for:
 - Merge tags for dynamic content
 - Conditional logic to control when notifications are sent
 - Email routing based on form field values
+- Conditional blocks within email content for dynamic sections
+
+Conditional Block Syntax:
+    [if field:123 is "value"]
+        This content only shows if field 123 equals "value"
+    [/if]
+    
+    [if field:123 isnot "value"]
+        Content when not equal
+    [else]
+        Content when equal
+    [/if]
+    
+    Supported operators: is, isnot, contains, not_contains, greater_than, 
+                        less_than, starts_with, ends_with, is_empty, is_not_empty
 
 Usage:
     from apps.core.notifications import process_form_notifications
@@ -41,6 +62,212 @@ from django.utils import timezone
 from .email import send_template_email, send_email
 
 logger = logging.getLogger(__name__)
+
+
+class ConditionalBlockProcessor:
+    """
+    Processes conditional blocks within notification content.
+    
+    Allows dynamic content sections based on form field values, similar to
+    Gravity Forms conditional shortcodes.
+    
+    Syntax:
+        [if field:123 is "value"]Content when true[/if]
+        [if field:123 isnot "value"]Content when not equal[else]Content when equal[/if]
+        [if field:123 contains "text"]Content[/if]
+        [if field:123 is_empty]Content when empty[/if]
+    
+    Supported operators:
+        - is: Equals (case-insensitive)
+        - isnot: Not equals (case-insensitive)
+        - contains: Contains substring (case-insensitive)
+        - not_contains: Does not contain substring
+        - greater_than: Numeric greater than
+        - less_than: Numeric less than
+        - starts_with: Starts with string
+        - ends_with: Ends with string
+        - is_empty: Field is empty or not answered
+        - is_not_empty: Field has a value
+    """
+    
+    def __init__(self, answers: Dict[int, Any]):
+        """
+        Initialize the conditional block processor.
+        
+        @param answers: Dict mapping question_id to answer value
+        """
+        self.answers = answers
+    
+    def process(self, content: str) -> str:
+        """
+        Process all conditional blocks in the content.
+        
+        Handles nested blocks and [else] statements.
+        
+        @param content: Content with conditional blocks
+        @return: Processed content with blocks evaluated
+        """
+        if not content:
+            return ''
+        
+        # Process blocks recursively to handle nesting
+        max_iterations = 50  # Prevent infinite loops
+        iteration = 0
+        
+        while '[if ' in content and iteration < max_iterations:
+            content = self._process_single_block(content)
+            iteration += 1
+        
+        return content
+    
+    def _process_single_block(self, content: str) -> str:
+        """
+        Process a single conditional block (innermost first for nested blocks).
+        
+        @param content: Content string
+        @return: Content with one block processed
+        """
+        # Find the innermost [if] block (last [if] before a [/if])
+        # Pattern: [if field:ID operator "value"]content[else]alt_content[/if]
+        
+        # Find all [if] positions
+        if_positions = []
+        pos = 0
+        while True:
+            pos = content.find('[if ', pos)
+            if pos == -1:
+                break
+            if_positions.append(pos)
+            pos += 1
+        
+        if not if_positions:
+            return content
+        
+        # Find the first [/if] after the last [if] (innermost block)
+        last_if_pos = if_positions[-1]
+        endif_pos = content.find('[/if]', last_if_pos)
+        
+        if endif_pos == -1:
+            # No closing tag, return as-is
+            return content
+        
+        # Extract the block
+        block_start = last_if_pos
+        block_end = endif_pos + 5  # +5 for '[/if]'
+        block_content = content[block_start:block_end]
+        
+        # Parse the condition
+        evaluated_content = self._evaluate_block(block_content)
+        
+        # Replace the block with evaluated content
+        return content[:block_start] + evaluated_content + content[block_end:]
+    
+    def _evaluate_block(self, block: str) -> str:
+        """
+        Evaluate a single conditional block.
+        
+        @param block: The full block including [if]...[/if]
+        @return: Content to display based on condition result
+        """
+        # Extract condition from [if ...]
+        if_match = re.match(r'\[if\s+(.+?)\]', block)
+        if not if_match:
+            return ''  # Invalid syntax
+        
+        condition_str = if_match.group(1)
+        
+        # Extract content between [if] and [/if]
+        content_start = if_match.end()
+        content_end = block.rfind('[/if]')
+        inner_content = block[content_start:content_end]
+        
+        # Check for [else]
+        else_pos = inner_content.find('[else]')
+        if else_pos != -1:
+            true_content = inner_content[:else_pos]
+            false_content = inner_content[else_pos + 6:]  # +6 for '[else]'
+        else:
+            true_content = inner_content
+            false_content = ''
+        
+        # Parse and evaluate the condition
+        condition_met = self._evaluate_condition(condition_str)
+        
+        if condition_met:
+            return true_content
+        else:
+            return false_content
+    
+    def _evaluate_condition(self, condition_str: str) -> bool:
+        """
+        Evaluate a condition string.
+        
+        Format: field:123 operator "value"
+        
+        @param condition_str: Condition string (e.g., 'field:123 is "admin"')
+        @return: True if condition is met
+        """
+        # Parse the condition
+        # Pattern: field:ID operator "value" or field:ID operator 'value' or field:ID is_empty
+        
+        # Extract field ID
+        field_match = re.match(r'field:(\d+)\s+(\w+)(?:\s+["\'](.+?)["\'])?', condition_str)
+        if not field_match:
+            return False
+        
+        field_id = int(field_match.group(1))
+        operator = field_match.group(2).lower()
+        expected_value = field_match.group(3) if field_match.group(3) else ''
+        
+        # Get actual value from answers
+        actual_value = self.answers.get(field_id, '')
+        
+        # Convert to string for comparison
+        if isinstance(actual_value, list):
+            actual_str = ', '.join(str(v) for v in actual_value)
+        else:
+            actual_str = str(actual_value) if actual_value else ''
+        
+        expected_str = str(expected_value) if expected_value else ''
+        
+        # Evaluate based on operator
+        if operator == 'is':
+            return actual_str.lower() == expected_str.lower()
+        
+        elif operator == 'isnot':
+            return actual_str.lower() != expected_str.lower()
+        
+        elif operator == 'contains':
+            return expected_str.lower() in actual_str.lower()
+        
+        elif operator == 'not_contains':
+            return expected_str.lower() not in actual_str.lower()
+        
+        elif operator == 'starts_with':
+            return actual_str.lower().startswith(expected_str.lower())
+        
+        elif operator == 'ends_with':
+            return actual_str.lower().endswith(expected_str.lower())
+        
+        elif operator == 'is_empty':
+            return not actual_str.strip()
+        
+        elif operator == 'is_not_empty':
+            return bool(actual_str.strip())
+        
+        elif operator == 'greater_than':
+            try:
+                return float(actual_str) > float(expected_str)
+            except (ValueError, TypeError):
+                return False
+        
+        elif operator == 'less_than':
+            try:
+                return float(actual_str) < float(expected_str)
+            except (ValueError, TypeError):
+                return False
+        
+        return False
 
 
 class MergeTagProcessor:
@@ -87,15 +314,19 @@ class MergeTagProcessor:
     
     def process(self, template: str) -> str:
         """
-        Process all merge tags in the template.
+        Process all merge tags and conditional blocks in the template.
         
-        @param template: Template string with merge tags
-        @return: Processed string with values replaced
+        Processing order:
+        1. Replace merge tags with actual values
+        2. Process conditional blocks (which may reference merge tag results)
+        
+        @param template: Template string with merge tags and conditional blocks
+        @return: Processed string with values replaced and conditions evaluated
         """
         if not template:
             return ''
         
-        # Process standard tags
+        # Step 1: Process merge tags
         result = template
         result = result.replace('{form_title}', self.form.title or '')
         result = result.replace('{form_id}', str(self.form.id))
@@ -120,6 +351,11 @@ class MergeTagProcessor:
         # Individual field tags: {field:123}
         field_pattern = r'\{field:(\d+)\}'
         result = re.sub(field_pattern, self._replace_field_tag, result)
+        
+        # Step 2: Process conditional blocks
+        # This happens after merge tags so conditions can reference field values
+        conditional_processor = ConditionalBlockProcessor(self.answers)
+        result = conditional_processor.process(result)
         
         return result
     

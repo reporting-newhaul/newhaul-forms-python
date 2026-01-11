@@ -1,6 +1,12 @@
 # =============================================================================
 # Form Builder - DataSource Admin Serializers
 # Created: 2025-12-23
+# Updated: 2026-01-09
+# Changes:
+# - Added return_all_columns field to all datasource serializers (2026-01-09)
+#   * Included in DataSourceListSerializer for list view
+#   * Included in DataSourceDetailSerializer for detail view
+#   * Included in DataSourceCreateSerializer for create/update operations
 # Description: Serializers for admin-only datasource management
 # =============================================================================
 """
@@ -135,7 +141,7 @@ class DataSourceListSerializer(serializers.ModelSerializer):
             'id', 'name', 'display_name', 'display_description', 'type',
             'is_active', 'is_public', 
             'connection', 'connection_name',
-            'db_table', 'value_column', 'label_column',
+            'db_table', 'value_column', 'label_column', 'return_all_columns',
             'api_url',
             'cache_ttl', 'last_cached',
             'created_by', 'created_by_name', 'allowed_user_count',
@@ -163,6 +169,7 @@ class DataSourceDetailSerializer(serializers.ModelSerializer):
             'connection', 'connection_name',
             'db_table', 'db_query', 'allow_custom_query',
             'value_column', 'label_column', 'parent_column', 'order_column', 'where_clause',
+            'return_all_columns',
             # API fields
             'api_url', 'api_method', 'api_headers', 'api_body',
             'auth_type', 'auth_config',
@@ -195,6 +202,7 @@ class DataSourceCreateSerializer(serializers.ModelSerializer):
             'connection',
             'db_table', 'db_query', 'allow_custom_query',
             'value_column', 'label_column', 'parent_column', 'order_column', 'where_clause',
+            'return_all_columns',
             # API fields
             'api_url', 'api_method', 'api_headers', 'api_body',
             'auth_type', 'auth_config',

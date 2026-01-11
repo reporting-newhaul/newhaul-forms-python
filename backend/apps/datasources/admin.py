@@ -1,8 +1,12 @@
 # =============================================================================
 # Form Builder - DataSource Admin
 # Created: 2025-12-07
-# Updated: 2025-12-23
+# Updated: 2026-01-09
 # Changes:
+# - Added return_all_columns field to admin interface (2026-01-09)
+#   * Appears in Database Configuration fieldset
+#   * Added to list_display and list_filter for easy filtering
+#   * Enables multi-column datasource functionality
 # - Added DatabaseConnection admin
 # - Updated DataSource admin for new fields (removed owner, added connection)
 # - Added access control fields
@@ -50,8 +54,8 @@ class DatabaseConnectionAdmin(admin.ModelAdmin):
 class DataSourceAdmin(admin.ModelAdmin):
     """Admin for DataSource model."""
     
-    list_display = ['display_name', 'name', 'type', 'connection', 'is_public', 'is_active', 'cache_ttl', 'last_cached']
-    list_filter = ['type', 'is_active', 'is_public', 'auth_type']
+    list_display = ['display_name', 'name', 'type', 'connection', 'is_public', 'is_active', 'return_all_columns', 'cache_ttl', 'last_cached']
+    list_filter = ['type', 'is_active', 'is_public', 'return_all_columns', 'auth_type']
     search_fields = ['name', 'display_name', 'display_description', 'db_table', 'api_url']
     readonly_fields = ['last_cached', 'created_at', 'updated_at']
     filter_horizontal = ['allowed_users']
@@ -62,7 +66,8 @@ class DataSourceAdmin(admin.ModelAdmin):
         }),
         ('Database Configuration', {
             'fields': ('connection', 'db_table', 'db_query', 'allow_custom_query', 
-                      'value_column', 'label_column', 'parent_column', 'order_column', 'where_clause'),
+                      'value_column', 'label_column', 'parent_column', 'order_column', 'where_clause',
+                      'return_all_columns'),
             'classes': ('collapse',),
         }),
         ('API Configuration', {

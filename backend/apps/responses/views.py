@@ -1,7 +1,14 @@
 # =============================================================================
 # Form Builder - Response Views
-# Updated: 2026-01-08
+# Updated: 2026-01-11
 # Changes:
+# - Made finalize endpoint non-blocking using background threads (2026-01-11)
+#   * Notifications, webhooks, and database actions now run in background
+#   * User sees confirmation immediately (~10ms) instead of waiting 7+ seconds
+#   * Background processing logged with [FINALIZE-BG] prefix for tracking
+# - Added comprehensive timing logs for submission performance debugging (2026-01-11)
+#   * Tracks validation, save, notifications, webhooks, and database actions timing
+#   * Logs total backend processing time for each submission
 # - Enhanced webhook payload with field names and labels for readability (2026-01-08)
 # - Added database action execution for form submissions (2026-01-08)
 # - Fixed field name slugification to match form builder logic (2026-01-08)
@@ -1108,7 +1115,11 @@ class PublicFormSubmitView(SuccessResponseMixin, APIView):
     
     def post(self, request, slug):
         """Submit a complete form response."""
+        import time
         from apps.forms.models import FormShare
+        
+        start_time = time.time()
+        logger.info(f"📥 [SUBMIT] Starting submission for form slug: {slug}")
         
         form = get_object_or_404(Form, slug=slug)
         
@@ -1158,9 +1169,15 @@ class PublicFormSubmitView(SuccessResponseMixin, APIView):
                     status=status.HTTP_403_FORBIDDEN
                 )
         
+        validation_start = time.time()
         serializer = FormResponseSubmitSerializer(data=request.data, context={'form': form, 'request': request})
         serializer.is_valid(raise_exception=True)
+        logger.info(f"⏱️ [SUBMIT] Validation took: {(time.time() - validation_start)*1000:.2f}ms")
+        
+        save_start = time.time()
         response_obj = serializer.save()
+        logger.info(f"⏱️ [SUBMIT] Save to DB took: {(time.time() - save_start)*1000:.2f}ms")
+        logger.info(f"✅ [SUBMIT] Response created with ID: {response_obj.id}")
         
         # Check if form has file upload questions - if so, frontend will call finalize endpoint
         # If no file uploads, process notifications/webhooks immediately
@@ -1169,8 +1186,41 @@ class PublicFormSubmitView(SuccessResponseMixin, APIView):
         ).exists()
         
         if not has_file_uploads:
-            # No file uploads - process notifications and webhooks immediately
-            self._process_notifications_and_webhooks(form, response_obj)
+            # No file uploads - process notifications and webhooks in background
+            import threading
+            
+            def process_in_background():
+                """Background thread for notifications/webhooks/database actions"""
+                import django
+                from django.db import connection
+                
+                # Ensure Django is ready in this thread
+                if not django.apps.apps.ready:
+                    django.setup()
+                
+                # Close any existing database connections (threads need their own)
+                connection.close()
+                
+                bg_start = time.time()
+                logger.info(f"🔄 [SUBMIT-BG] Background processing started for response {response_obj.id}")
+                
+                try:
+                    self._process_notifications_and_webhooks(form, response_obj)
+                    bg_time = (time.time() - bg_start) * 1000
+                    logger.info(f"🎉 [SUBMIT-BG] Background processing completed in {bg_time:.2f}ms ({bg_time/1000:.2f}s)")
+                except Exception as e:
+                    logger.error(f"❌ [SUBMIT-BG] Background processing failed: {e}")
+                finally:
+                    connection.close()
+            
+            # Start background thread
+            bg_thread = threading.Thread(target=process_in_background, daemon=True)
+            bg_thread.start()
+            logger.info(f"🚀 [SUBMIT] Background thread started for notifications/webhooks")
+        
+        total_time = (time.time() - start_time) * 1000
+        logger.info(f"🎉 [SUBMIT] Total backend processing time: {total_time:.2f}ms ({total_time/1000:.2f}s)")
+        logger.info(f"⚡ [SUBMIT] Returning to user (notifications/webhooks processing in background)")
         
         return self.created_response(
             data={
@@ -1183,33 +1233,43 @@ class PublicFormSubmitView(SuccessResponseMixin, APIView):
     
     def _process_notifications_and_webhooks(self, form, response_obj):
         """Process notifications and webhooks for a submitted response."""
+        import time
+        
+        logger.info(f"📧 [NOTIFICATIONS] Starting processing for response {response_obj.id}")
+        
         # Build answers dict for notifications and webhooks
+        build_start = time.time()
         answers_dict = {}
         for answer in response_obj.answers.all():
             if answer.values:
                 answers_dict[answer.question_id] = answer.values
             else:
                 answers_dict[answer.question_id] = answer.value
+        logger.info(f"⏱️ [NOTIFICATIONS] Building answers dict took: {(time.time() - build_start)*1000:.2f}ms")
         
         # Process email notifications
         try:
             from apps.core.notifications import process_form_notifications
             
+            notif_start = time.time()
             notification_results = process_form_notifications(
                 form=form,
                 response=response_obj,
                 answers=answers_dict,
                 event='submission'
             )
+            notif_time = (time.time() - notif_start) * 1000
             
-            logger.info(f"Notifications processed for response {response_obj.id}: {notification_results}")
+            logger.info(f"⏱️ [NOTIFICATIONS] Email notifications took: {notif_time:.2f}ms")
+            logger.info(f"✅ [NOTIFICATIONS] Results: {notification_results}")
             
         except Exception as e:
-            logger.error(f"Failed to process notifications for response {response_obj.id}: {e}")
+            logger.error(f"❌ [NOTIFICATIONS] Failed to process notifications for response {response_obj.id}: {e}")
         
         # Trigger webhooks
         try:
             from apps.webhooks.models import trigger_webhooks
+            webhook_start = time.time()
             
             # Build enriched answers with field names/slugs
             enriched_answers = {}
@@ -1237,16 +1297,21 @@ class PublicFormSubmitView(SuccessResponseMixin, APIView):
             }
             
             trigger_webhooks(form, 'submission', webhook_data)
-            logger.info(f"Webhooks triggered for response {response_obj.id}")
+            webhook_time = (time.time() - webhook_start) * 1000
+            logger.info(f"⏱️ [WEBHOOKS] Webhooks triggered in: {webhook_time:.2f}ms")
+            logger.info(f"✅ [WEBHOOKS] Completed for response {response_obj.id}")
             
         except Exception as e:
-            logger.error(f"Failed to trigger webhooks for response {response_obj.id}: {e}")
+            logger.error(f"❌ [WEBHOOKS] Failed to trigger webhooks for response {response_obj.id}: {e}")
         
         # Execute database actions
         try:
+            db_action_start = time.time()
             execute_database_actions(form, response_obj)
+            db_action_time = (time.time() - db_action_start) * 1000
+            logger.info(f"⏱️ [DB_ACTIONS] Database actions took: {db_action_time:.2f}ms")
         except Exception as e:
-            logger.error(f"Failed to execute database actions for response {response_obj.id}: {e}")
+            logger.error(f"❌ [DB_ACTIONS] Failed to execute database actions for response {response_obj.id}: {e}")
 
 
 class PublicFormFinalizeView(SuccessResponseMixin, APIView):
@@ -1269,6 +1334,10 @@ class PublicFormFinalizeView(SuccessResponseMixin, APIView):
         @param response_id: Response ID to finalize
         @return: JSON response
         """
+        import time
+        finalize_start = time.time()
+        logger.info(f"🏁 [FINALIZE] Starting finalization for response {response_id}")
+        
         form = get_object_or_404(Form, slug=slug)
         
         try:
@@ -1285,91 +1354,136 @@ class PublicFormFinalizeView(SuccessResponseMixin, APIView):
         
         # Check if already finalized (prevent duplicate notification sends)
         if response_obj.metadata.get('finalized'):
+            logger.info(f"⚠️ [FINALIZE] Response {response_id} already finalized, skipping")
             return self.success_response(
                 data={'response_id': response_obj.id, 'already_finalized': True},
                 message='Response already finalized.'
             )
         
         # Build answers dict for notifications and webhooks
+        build_start = time.time()
         answers_dict = {}
         for answer in response_obj.answers.all():
             if answer.values:
                 answers_dict[answer.question_id] = answer.values
             else:
                 answers_dict[answer.question_id] = answer.value
+        logger.info(f"⏱️ [FINALIZE] Building answers dict took: {(time.time() - build_start)*1000:.2f}ms")
         
-        # Process email notifications
-        try:
-            from apps.core.notifications import process_form_notifications
-            
-            notification_results = process_form_notifications(
-                form=form,
-                response=response_obj,
-                answers=answers_dict,
-                event='submission'
-            )
-            
-            logger.info(f"Notifications processed for response {response_obj.id}: {notification_results}")
-            
-        except Exception as e:
-            logger.error(f"Failed to process notifications for response {response_obj.id}: {e}")
+        # Process notifications, webhooks, and database actions in background thread
+        import threading
         
-        # Trigger webhooks
-        try:
-            from apps.webhooks.models import trigger_webhooks
+        def process_in_background():
+            """Background thread for notifications/webhooks/database actions"""
+            import django
+            from django.db import connection
             
-            # Build enriched answers with field names/slugs
-            enriched_answers = {}
-            for answer in response_obj.answers.all():
-                if answer.question:
-                    # Generate field slug from label (same as form builder logic)
-                    if answer.question.label:
-                        field_slug = answer.question.label.lower()
-                        field_slug = re.sub(r'[^a-z0-9]+', '_', field_slug)
-                        field_slug = field_slug.strip('_')
-                    else:
-                        field_slug = f"field_{answer.question.id}"
-                    
-                    enriched_answers[str(answer.question.id)] = {
-                        'field_name': field_slug,
-                        'label': answer.question.label,
-                        'value': answer.value
-                    }
+            # Ensure Django is ready in this thread
+            if not django.apps.apps.ready:
+                django.setup()
             
-            # Include file info in webhook data
-            file_info = []
-            for file in response_obj.files.all():
-                file_info.append({
-                    'id': str(file.id),
-                    'filename': file.original_filename,
-                    'size': file.file_size,
-                    'mime_type': file.mime_type,
-                    'url': file.file_url
-                })
+            # Close any existing database connections (threads need their own)
+            connection.close()
             
-            webhook_data = {
-                'response_id': response_obj.id,
-                'submitted_at': response_obj.submitted_at.isoformat() if response_obj.submitted_at else None,
-                'respondent': response_obj.respondent.email if response_obj.respondent else None,
-                'answers': enriched_answers,
-                'files': file_info
-            }
+            thread_start = time.time()
+            logger.info(f"🔄 [FINALIZE-BG] Background processing started for response {response_obj.id}")
             
-            trigger_webhooks(form, 'submission', webhook_data)
-            logger.info(f"Webhooks triggered for response {response_obj.id}")
+            # Process email notifications
+            try:
+                from apps.core.notifications import process_form_notifications
+                
+                notif_start = time.time()
+                notification_results = process_form_notifications(
+                    form=form,
+                    response=response_obj,
+                    answers=answers_dict,
+                    event='submission'
+                )
+                notif_time = (time.time() - notif_start) * 1000
+                
+                logger.info(f"⏱️ [FINALIZE-BG] Email notifications took: {notif_time:.2f}ms")
+                logger.info(f"✅ [FINALIZE-BG] Notifications processed: {notification_results}")
+                
+            except Exception as e:
+                logger.error(f"❌ [FINALIZE-BG] Failed to process notifications for response {response_obj.id}: {e}")
             
-        except Exception as e:
-            logger.error(f"Failed to trigger webhooks for response {response_obj.id}: {e}")
+            # Trigger webhooks
+            try:
+                from apps.webhooks.models import trigger_webhooks
+                
+                webhook_start = time.time()
+                
+                # Build enriched answers with field names/slugs
+                enriched_answers = {}
+                for answer in response_obj.answers.all():
+                    if answer.question:
+                        # Generate field slug from label (same as form builder logic)
+                        if answer.question.label:
+                            field_slug = answer.question.label.lower()
+                            field_slug = re.sub(r'[^a-z0-9]+', '_', field_slug)
+                            field_slug = field_slug.strip('_')
+                        else:
+                            field_slug = f"field_{answer.question.id}"
+                        
+                        enriched_answers[str(answer.question.id)] = {
+                            'field_name': field_slug,
+                            'label': answer.question.label,
+                            'value': answer.value
+                        }
+                
+                # Include file info in webhook data
+                file_info = []
+                for file in response_obj.files.all():
+                    file_info.append({
+                        'id': str(file.id),
+                        'filename': file.original_filename,
+                        'size': file.file_size,
+                        'mime_type': file.mime_type,
+                        'url': file.file_url
+                    })
+                
+                webhook_data = {
+                    'response_id': response_obj.id,
+                    'submitted_at': response_obj.submitted_at.isoformat() if response_obj.submitted_at else None,
+                    'respondent': response_obj.respondent.email if response_obj.respondent else None,
+                    'answers': enriched_answers,
+                    'files': file_info
+                }
+                
+                trigger_webhooks(form, 'submission', webhook_data)
+                webhook_time = (time.time() - webhook_start) * 1000
+                logger.info(f"⏱️ [FINALIZE-BG] Webhooks took: {webhook_time:.2f}ms")
+                logger.info(f"✅ [FINALIZE-BG] Webhooks triggered for response {response_obj.id}")
+                
+            except Exception as e:
+                logger.error(f"❌ [FINALIZE-BG] Failed to trigger webhooks for response {response_obj.id}: {e}")
+            
+            # Execute database actions
+            try:
+                db_action_start = time.time()
+                execute_database_actions(form, response_obj)
+                db_action_time = (time.time() - db_action_start) * 1000
+                logger.info(f"⏱️ [FINALIZE-BG] Database actions took: {db_action_time:.2f}ms")
+            except Exception as e:
+                logger.error(f"❌ [FINALIZE-BG] Failed to execute database actions for response {response_obj.id}: {e}")
+            
+            # Close database connection
+            connection.close()
+            
+            total_bg_time = (time.time() - thread_start) * 1000
+            logger.info(f"🎉 [FINALIZE-BG] Background processing completed in {total_bg_time:.2f}ms ({total_bg_time/1000:.2f}s)")
         
-        # Execute database actions
-        try:
-            execute_database_actions(form, response_obj)
-        except Exception as e:
-            logger.error(f"Failed to execute database actions for response {response_obj.id}: {e}")
-        
-        # Mark as finalized to prevent duplicate sends
+        # Mark as finalized BEFORE background processing to prevent duplicate sends
         response_obj.metadata['finalized'] = True
         response_obj.save(update_fields=['metadata'])
+        
+        # Start background thread (daemon=True ensures it won't block server shutdown)
+        bg_thread = threading.Thread(target=process_in_background, daemon=True)
+        bg_thread.start()
+        
+        total_finalize_time = (time.time() - finalize_start) * 1000
+        logger.info(f"🚀 [FINALIZE] Background thread started, returning to user in {total_finalize_time:.2f}ms")
+        logger.info(f"⚡ [FINALIZE] User will see confirmation immediately (emails/webhooks processing in background)")
         
         return self.success_response(
             data={'response_id': response_obj.id, 'finalized': True},

@@ -1,8 +1,86 @@
 <!-- =============================================================================
      Form Builder - Main Builder Interface
      Created: 2025-12-07
-     Updated: 2026-01-08
+     Updated: 2026-01-11
      Changes:
+     - Fixed conditional block builder field dropdown order (2026-01-11)
+       * Added getOrderedFieldsForConditions() helper function
+       * Fields now display in same order as form builder (sorted by section order_index, then question order_index)
+       * Updated merge tags picker to also use ordered fields for consistency
+       * Filters out non-input types (content blocks, section headers)
+     - Enhanced conditional block field identification (2026-01-11)
+       * Field dropdown now shows field ID in brackets after name: "Customer Name [123]"
+       * Added help text explaining the bracketed number is the field ID
+       * Generated blocks now include HTML comment with field name: &lt;!-- Customer Type --&gt;
+       * Makes it easy to identify which field ID corresponds to which field
+       * Comments are ignored during email processing
+     - Implemented dynamic population feature (2026-01-10)
+       * Added "Allow Dynamic Population" toggle in Advanced Settings for all question types (except content blocks)
+       * Added "Parameter Name" field that appears when toggle is enabled
+       * URL example shown dynamically: ?parameter_name=value
+       * Follows Gravity Forms pattern: https://docs.gravityforms.com/allow-field-to-be-populated-dynamically/
+       * Values passed via URL query strings are populated into matching fields
+       * Dynamic population takes precedence over default values
+       * Supports all standard field types including choice fields (radio, checkbox, dropdown)
+     - Expanded readonly field support to multiple question types (2026-01-10)
+       * Readonly toggle now available for: text_short, text_long, email, phone, number, date, time, url
+       * Previously was only available for text_short fields
+       * Updated x-show condition to include all supported field types
+     - Fixed syntax error and added performance optimization with dirty tracking (2026-01-10)
+       * Fixed mismatched quote in console.log (line 7108) that broke entire Alpine.js component
+       * Implemented dirty tracking to only save modified questions instead of all questions
+       * Added dirtyQuestions and dirtySections Sets to track changes
+       * Added markQuestionDirty() and markSectionDirty() helper methods
+       * Modified debouncedSave() to auto-mark selected question/section as dirty
+       * Modified saveQuestions() to filter and only update dirty questions
+       * Added temp ID to real ID mapping in dirty tracking
+       * Added extensive performance logging with performance.now() timestamps
+       * Expected result: 10x faster saves (8s → ~800ms when changing 1 field)
+       * Root cause: All 30 questions were being updated on every save regardless of changes
+     - Fixed merge tag picker function naming conflict (2026-01-09)
+       * Root cause: Two functions named insertMergeTag() - one for default values (1 param), one for notifications (2 params)
+       * JavaScript took the LAST definition (notifications), causing default value merge tags to fail
+       * Solution: Renamed both functions for clarity and future-proofing:
+         - insertDefaultValueMergeTag(mergeTag) - handles default value field merge tags
+         - insertNotificationMergeTag(fieldName, tag) - handles notification subject/message merge tags
+       * Updated all click handlers to call the appropriate function
+       * Added comprehensive debug logging to trace execution
+     - Fixed merge tag picker not inserting tags (2026-01-09)
+       * Removed nested x-data scope that was blocking method access
+       * Changed to use showMergeTagPicker in main component scope
+       * Added automatic dropdown close after selection
+       * Improved insertDefaultValueMergeTag() to add spaces before/after tags for better UX
+     - Added default value configuration with merge tag support (2026-01-09)
+       * Default value field added to Advanced settings for most input types
+       * Supports text_short, text_long, email, number, phone, date, time, radio, checkbox, dropdown, slider
+       * Merge tag dropdown with searchable list: {today}, {date:Y-m-d}, {time}, {user:*}, {form:*}
+       * insertDefaultValueMergeTag() helper appends merge tag to default value field
+       * getDefaultValuePlaceholder() provides context-aware placeholder text
+       * Preview shows default values in input fields immediately
+       * Choice fields show note about exact value matching requirement
+     - Added multi-column datasource support for text_short fields (2026-01-09)
+       * Column selector UI: appears when datasource has return_all_columns enabled
+       * Fetches available columns from datasource preview endpoint
+       * Stores selected column in question.config.datasource_column
+       * Multiple text fields can use different columns from same datasource result
+     - Added cascading datasource support for text_short fields (2026-01-09)
+       * Added readonly toggle switch for text_short questions (styled like "Initially Hidden")
+       * Positioned read-only toggle below "Initially Hidden" option
+       * Added "Readonly" badge in question list (with lock icon) and "(readonly)" in preview labels
+       * Added datasource selector to text_short configuration  
+       * Added parent question selector for cascading text fields
+       * Text fields auto-fill from datasource when parent changes
+       * Takes first result value (designed for cascading where 1 result expected)
+     - Fixed "Filter by Question" dropdown not showing selected value (2026-01-09)
+       * Added x-init to normalize parent_question_id type (convert string to number)
+       * Added explicit :selected binding with loose equality for type-safe comparison
+       * Handles case where DB stores "709" (string) but dropdown uses 709 (number)
+     - Fixed cascading dropdown parent_question_id being cleared on page load (2026-01-09)
+       * onDatasourceSelected() now distinguishes between initial load vs actual change
+       * Only clears parent_question_id when datasource actually changes, not on load
+       * Syncs model-level datasource_id with config.datasource_id for consistency
+       * Added x-init to datasource selector to prevent false change triggers
+       * Added datasource_id sync in selectQuestion() to fix existing inconsistencies
      - Added debugging for dynamic dropdown datasource configuration (2026-01-08)
        * Logs datasource selection and question config in console
        * Logs save payloads showing datasource_id being sent to backend
@@ -178,7 +256,7 @@
             <input type="text" 
                    x-model="form.title"
                    @blur="saveForm()"
-                   class="text-lg font-semibold text-gray-900 border-0 focus:ring-0 bg-transparent px-2 py-1 rounded hover:bg-gray-100 focus:bg-gray-100"
+                   class="min-w-96 max-w-2xl text-lg font-semibold text-gray-900 border-0 focus:ring-0 bg-transparent px-2 py-1 rounded hover:bg-gray-100 focus:bg-gray-100"
                    placeholder="Untitled Form">
             
             <!-- Save indicator -->
@@ -454,7 +532,7 @@
                                     </svg>
                                     <input type="text" 
                                            x-model="section.title"
-                                           @blur="saveForm()"
+                                           @blur="markSectionDirty(section); saveForm()"
                                            @click.stop
                                                class="flex-1 text-sm font-semibold text-gray-900 border-0 focus:ring-0 bg-transparent px-2 py-1 rounded hover:bg-white focus:bg-white"
                                            placeholder="Section Title">
@@ -470,14 +548,14 @@
                                 <div class="flex items-center gap-2">
                                     <!-- Section mode (for hybrid) -->
                                     <template x-if="form.mode === 'hybrid'">
-                                        <select x-model="section.mode" @change="saveForm()" @click.stop
+                                        <select x-model="section.mode" @change="markSectionDirty(section); saveForm()" @click.stop
                                                 class="text-xs px-2 py-1 border border-gray-300 rounded focus:ring-primary-500 focus:border-primary-500">
                                             <option value="traditional">Traditional</option>
                                             <option value="conversational">Conversational</option>
                                         </select>
                                     </template>
                                     <!-- Section visibility toggle -->
-                                    <button @click.stop="section.is_visible = !section.is_visible; saveForm()" 
+                                    <button @click.stop="section.is_visible = !section.is_visible; markSectionDirty(section); saveForm()" 
                                             class="p-1 rounded transition-colors"
                                             :class="section.is_visible === false ? 'text-yellow-600 hover:text-yellow-700' : 'text-gray-400 hover:text-gray-600'"
                                             :title="section.is_visible === false ? 'Section hidden - click to show' : 'Section visible - click to hide'">
@@ -500,7 +578,7 @@
                                 <!-- Section description -->
                                 <div class="ml-8">
                                     <textarea x-model="section.description"
-                                              @blur="saveForm()"
+                                              @blur="markSectionDirty(section); saveForm()"
                                               @click.stop
                                               rows="2"
                                               class="w-full text-xs text-gray-600 border-0 focus:ring-0 bg-transparent px-2 py-1 rounded hover:bg-white focus:bg-white resize-none"
@@ -558,6 +636,12 @@
                                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"/>
                                                         </svg>
                                                         Hidden
+                                                    </span>
+                                                    <span x-show="question.type === 'text_short' && question.config?.readonly" class="text-xs px-1.5 py-0.5 bg-blue-100 text-blue-700 rounded flex items-center gap-1">
+                                                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+                                                        </svg>
+                                                        Readonly
                                                     </span>
                                                 </div>
                                                 <p class="text-sm text-gray-900" x-text="question.label || 'Untitled Question'"></p>
@@ -796,6 +880,7 @@
                                                    :style="`color: ${form.theme?.textColor || '#111827'}`">
                                                 <span x-text="question.label"></span>
                                                 <span x-show="question.required" class="text-red-500 ml-1">*</span>
+                                                <span x-show="question.type === 'text_short' && question.config?.readonly" class="text-xs text-gray-500 font-normal ml-2">(readonly)</span>
                                             </label>
                                             <!-- Help text / Description -->
                                             <p x-show="question.description" 
@@ -806,23 +891,27 @@
                                             <template x-if="question.type === 'text_short' || question.type === 'email' || question.type === 'number' || question.type === 'phone'">
                                                 <input type="text"
                                                        :class="getInputClasses()"
-                                                       :placeholder="question.config?.placeholder || 'Your answer'">
+                                                       :placeholder="question.config?.placeholder || 'Your answer'"
+                                                       :value="question.config?.default_value || ''">
                                             </template>
                                             <template x-if="question.type === 'date'">
                                                 <input type="date"
                                                        :class="getInputClasses()"
                                                        :min="question.config?.min_date || ''"
-                                                       :max="question.config?.max_date || ''">
+                                                       :max="question.config?.max_date || ''"
+                                                       :value="question.config?.default_value || ''">
                                             </template>
                                             <template x-if="question.type === 'time'">
                                                 <input type="time"
                                                        :class="getInputClasses()"
-                                                       :step="question.config?.include_seconds ? 1 : (question.config?.time_step ? question.config.time_step * 60 : 60)">
+                                                       :step="question.config?.include_seconds ? 1 : (question.config?.time_step ? question.config.time_step * 60 : 60)"
+                                                       :value="question.config?.default_value || ''">
                                             </template>
                                             <template x-if="question.type === 'text_long'">
                                                 <textarea rows="3"
                                                           :class="getInputClasses()"
-                                                          :placeholder="question.config?.placeholder || 'Your answer'"></textarea>
+                                                          :placeholder="question.config?.placeholder || 'Your answer'"
+                                                          x-text="question.config?.default_value || ''"></textarea>
                                             </template>
                                             <template x-if="question.type === 'radio'">
                                                 <div class="space-y-2">
@@ -1284,7 +1373,7 @@
                         <label class="block text-sm font-medium text-gray-700 mb-1">Type</label>
                         <select :key="selectedQuestion.id || selectedQuestion._tempId" 
                                 x-model="selectedQuestion.type" 
-                                @change="saveForm()"
+                                @change="markQuestionDirty(selectedQuestion); saveForm()"
                                 class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500">
                             <template x-for="type in questionTypes" :key="type.type">
                                 <option :value="type.type" 
@@ -1297,7 +1386,7 @@
                     <!-- Required toggle -->
                     <div class="flex items-center justify-between">
                         <label class="text-sm font-medium text-gray-700">Required</label>
-                        <button @click="selectedQuestion.required = !selectedQuestion.required; saveForm()"
+                        <button @click="selectedQuestion.required = !selectedQuestion.required; markQuestionDirty(selectedQuestion); saveForm()"
                                 :class="selectedQuestion.required ? 'bg-primary-600' : 'bg-gray-200'"
                                 class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors">
                             <span :class="selectedQuestion.required ? 'translate-x-6' : 'translate-x-1'"
@@ -1311,10 +1400,24 @@
                             <label class="text-sm font-medium text-gray-700">Initially Hidden</label>
                             <p class="text-xs text-gray-500">Hide until shown by logic rules</p>
                         </div>
-                        <button @click="selectedQuestion.is_visible = selectedQuestion.is_visible === false ? true : false; saveForm()"
+                        <button @click="selectedQuestion.is_visible = selectedQuestion.is_visible === false ? true : false; markQuestionDirty(selectedQuestion); saveForm()"
                                 :class="selectedQuestion.is_visible === false ? 'bg-primary-600' : 'bg-gray-200'"
                                 class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-shrink-0">
                             <span :class="selectedQuestion.is_visible === false ? 'translate-x-6' : 'translate-x-1'"
+                                  class="inline-block h-4 w-4 transform rounded-full bg-white transition-transform"></span>
+                        </button>
+                    </div>
+                    
+                    <!-- Read-only toggle (for input fields) -->
+                    <div x-show="['text_short', 'text_long', 'email', 'phone', 'number', 'date', 'time', 'url'].includes(selectedQuestion.type)" class="flex items-center justify-between">
+                        <div>
+                            <label class="text-sm font-medium text-gray-700">Read-only</label>
+                            <p class="text-xs text-gray-500">Prevent user from editing this field</p>
+                        </div>
+                        <button @click="selectedQuestion.config.readonly = !selectedQuestion.config.readonly; markQuestionDirty(selectedQuestion); saveForm()"
+                                :class="selectedQuestion.config.readonly ? 'bg-primary-600' : 'bg-gray-200'"
+                                class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-shrink-0">
+                            <span :class="selectedQuestion.config.readonly ? 'translate-x-6' : 'translate-x-1'"
                                   class="inline-block h-4 w-4 transform rounded-full bg-white transition-transform"></span>
                         </button>
                     </div>
@@ -1323,7 +1426,7 @@
                     <div x-show="form.mode === 'traditional' || (form.mode === 'hybrid' && getCurrentSection()?.mode === 'traditional')">
                         <label class="block text-sm font-medium text-gray-700 mb-1">Column Width</label>
                         <select x-model="selectedQuestion.config.columns" 
-                                @change="selectedQuestion.config.columns = parseInt($event.target.value); console.log('Changed columns to:', selectedQuestion.config.columns); saveForm()"
+                                @change="selectedQuestion.config.columns = parseInt($event.target.value); console.log('Changed columns to:', selectedQuestion.config.columns); markQuestionDirty(selectedQuestion); saveForm()"
                                 x-init="console.log('Column width init:', selectedQuestion.config?.columns)"
                                 class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500">
                             <option value="1">Full Width (1 column)</option>
@@ -1342,15 +1445,76 @@
                     
                     <!-- Options (for choice questions - NOT dynamic dropdown) -->
                     <div x-show="['radio', 'checkbox', 'dropdown'].includes(selectedQuestion.type)">
-                        <label class="block text-sm font-medium text-gray-700 mb-2">Options</label>
+                        <div class="flex items-center justify-between mb-2">
+                            <label class="block text-sm font-medium text-gray-700">Options</label>
+                            <div class="flex items-center gap-2">
+                                <button @click="sortOptionsAlphabetically()"
+                                        class="text-xs text-gray-600 hover:text-primary-600 flex items-center gap-1 px-2 py-1 rounded hover:bg-gray-100"
+                                        title="Sort alphabetically">
+                                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4h13M3 8h9m-9 4h6m4 0l4-4m0 0l4 4m-4-4v12"/>
+                                    </svg>
+                                    A-Z
+                                </button>
+                                <button @click="$refs.predefinedOptionsMenu.classList.toggle('hidden')"
+                                        class="text-xs text-gray-600 hover:text-primary-600 flex items-center gap-1 px-2 py-1 rounded hover:bg-gray-100">
+                                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/>
+                                    </svg>
+                                    Use Template
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <!-- Predefined Options Menu -->
+                        <div x-ref="predefinedOptionsMenu" class="hidden mb-3 p-3 bg-gray-50 rounded-lg border border-gray-200">
+                            <p class="text-xs text-gray-600 mb-2">Quick Templates:</p>
+                            <div class="flex flex-wrap gap-2">
+                                <button @click="
+                                    selectedQuestion.options = [
+                                        { _tempId: generateTempId(), label: 'Yes', value: 'Yes' },
+                                        { _tempId: generateTempId(), label: 'No', value: 'No' }
+                                    ];
+                                    $refs.predefinedOptionsMenu.classList.add('hidden');
+                                    saveForm();
+                                "
+                                        class="px-3 py-1.5 text-xs bg-white border border-gray-300 rounded hover:bg-gray-100 hover:border-primary-400">
+                                    Yes / No
+                                </button>
+                            </div>
+                        </div>
+                        
                         <div class="space-y-2">
                             <template x-for="(opt, optIndex) in selectedQuestion.options || []" :key="opt.id || optIndex">
                                 <div class="flex items-center gap-2">
+                                    <!-- Move Up/Down Buttons -->
+                                    <div class="flex flex-col">
+                                        <button @click="moveOption(optIndex, -1)"
+                                                :disabled="optIndex === 0"
+                                                :class="optIndex === 0 ? 'text-gray-300 cursor-not-allowed' : 'text-gray-400 hover:text-primary-600'"
+                                                class="p-0.5"
+                                                title="Move up">
+                                            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"/>
+                                            </svg>
+                                        </button>
+                                        <button @click="moveOption(optIndex, 1)"
+                                                :disabled="optIndex === selectedQuestion.options.length - 1"
+                                                :class="optIndex === selectedQuestion.options.length - 1 ? 'text-gray-300 cursor-not-allowed' : 'text-gray-400 hover:text-primary-600'"
+                                                class="p-0.5"
+                                                title="Move down">
+                                            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                                            </svg>
+                                        </button>
+                                    </div>
+                                    
                                     <input type="text" x-model="opt.label" @input="opt.value = opt.label; debouncedSave()"
                                            class="flex-1 px-3 py-1.5 text-sm border border-gray-300 rounded focus:ring-primary-500 focus:border-primary-500"
                                            placeholder="Option label">
                                     <button @click="removeOption(optIndex)"
-                                            class="p-1 text-gray-400 hover:text-red-600">
+                                            class="p-1 text-gray-400 hover:text-red-600"
+                                            title="Remove option">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
                                         </svg>
@@ -1365,6 +1529,18 @@
                             </svg>
                             Add Option
                         </button>
+                        
+                        <!-- Allow "Other" option toggle (for radio and checkbox only) -->
+                        <div x-show="['radio', 'checkbox'].includes(selectedQuestion.type)" class="mt-4 pt-4 border-t border-gray-200">
+                            <label class="flex items-center gap-2 cursor-pointer">
+                                <input type="checkbox" 
+                                       x-model="selectedQuestion.config.allow_other"
+                                       @change="markQuestionDirty(selectedQuestion); saveForm()"
+                                       class="w-4 h-4 text-primary-600 border-gray-300 rounded focus:ring-primary-500">
+                                <span class="text-sm text-gray-700">Allow "Other" option with text input</span>
+                            </label>
+                            <p class="text-xs text-gray-500 mt-1 ml-6">Users can enter custom text if none of the options fit</p>
+                        </div>
                     </div>
                     
                     <!-- Dynamic Dropdown - Datasource Selector -->
@@ -1398,7 +1574,8 @@
                             <!-- Datasource selector -->
                             <div x-show="!loadingDatasources && availableDatasources.length > 0" class="space-y-3">
                                 <select x-model.number="selectedQuestion.config.datasource_id" 
-                                        @change="onDatasourceSelected(); saveForm()"
+                                        x-init="(() => { if (selectedQuestion?.config?.datasource_id) { _lastDatasourceId = selectedQuestion.config.datasource_id; } })()"
+                                        @change="selectedQuestion.datasource_id = selectedQuestion.config.datasource_id; onDatasourceSelected(); markQuestionDirty(selectedQuestion); saveForm()"
                                         class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500">
                                     <option value="">Select a datasource...</option>
                                     <template x-for="ds in availableDatasources.filter(d => d && d.id)" :key="`ds_${ds.id}`">
@@ -1462,11 +1639,21 @@
                                 <span class="text-xs font-normal text-gray-500 ml-1">(Cascading)</span>
                             </label>
                             <select x-model="selectedQuestion.config.parent_question_id" 
-                                    @change="saveForm()"
+                                    x-init="(() => {
+                                        if (selectedQuestion?.config?.parent_question_id && typeof selectedQuestion.config.parent_question_id === 'string') {
+                                            const numId = parseInt(selectedQuestion.config.parent_question_id);
+                                            if (!isNaN(numId) && String(numId) === selectedQuestion.config.parent_question_id) {
+                                                selectedQuestion.config.parent_question_id = numId;
+                                            }
+                                        }
+                                    })()"
+                                    @change="markQuestionDirty(selectedQuestion); saveForm()"
                                     class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500">
                                 <option value="">No filtering (show all options)</option>
                                 <template x-for="q in getParentableQuestions()" :key="q.id || q._tempId">
-                                    <option :value="q.id || q._tempId" x-text="q.label || 'Untitled Question'"></option>
+                                    <option :value="q.id || q._tempId" 
+                                            :selected="selectedQuestion.config.parent_question_id == (q.id || q._tempId)"
+                                            x-text="q.label || 'Untitled Question'"></option>
                                 </template>
                             </select>
                             <p class="text-xs text-gray-500 mt-1">
@@ -1495,14 +1682,48 @@
                     
                     <!-- Image Choice Options -->
                     <div x-show="selectedQuestion.type === 'image_choice'" class="space-y-4">
-                        <label class="block text-sm font-medium text-gray-700 mb-2">Image Options</label>
+                        <div class="flex items-center justify-between mb-2">
+                            <label class="block text-sm font-medium text-gray-700">Image Options</label>
+                            <button @click="sortOptionsAlphabetically()"
+                                    class="text-xs text-gray-600 hover:text-primary-600 flex items-center gap-1 px-2 py-1 rounded hover:bg-gray-100"
+                                    title="Sort alphabetically">
+                                <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4h13M3 8h9m-9 4h6m4 0l4-4m0 0l4 4m-4-4v12"/>
+                                </svg>
+                                A-Z
+                            </button>
+                        </div>
                         <div class="space-y-4">
                             <template x-for="(opt, optIndex) in selectedQuestion.options || []" :key="opt.id || optIndex">
                                 <div class="border border-gray-200 rounded-lg p-3 space-y-3">
                                     <div class="flex items-center justify-between">
-                                        <span class="text-sm font-medium text-gray-700">Option <span x-text="optIndex + 1"></span></span>
+                                        <div class="flex items-center gap-2">
+                                            <span class="text-sm font-medium text-gray-700">Option <span x-text="optIndex + 1"></span></span>
+                                            <!-- Move buttons -->
+                                            <div class="flex items-center">
+                                                <button @click="moveOption(optIndex, -1)"
+                                                        :disabled="optIndex === 0"
+                                                        :class="optIndex === 0 ? 'text-gray-300 cursor-not-allowed' : 'text-gray-400 hover:text-primary-600'"
+                                                        class="p-0.5"
+                                                        title="Move up">
+                                                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"/>
+                                                    </svg>
+                                                </button>
+                                                <button @click="moveOption(optIndex, 1)"
+                                                        :disabled="optIndex === selectedQuestion.options.length - 1"
+                                                        :class="optIndex === selectedQuestion.options.length - 1 ? 'text-gray-300 cursor-not-allowed' : 'text-gray-400 hover:text-primary-600'"
+                                                        class="p-0.5"
+                                                        title="Move down">
+                                                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                                                    </svg>
+                                                </button>
+                                            </div>
+                                        </div>
                                         <button @click="removeOption(optIndex)"
-                                                class="p-1 text-gray-400 hover:text-red-600">
+                                                class="p-1 text-gray-400 hover:text-red-600"
+                                                title="Remove option">
                                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
                                             </svg>
@@ -1581,6 +1802,339 @@
                                @input="debouncedSave()"
                                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500"
                                placeholder="Placeholder text">
+                    </div>
+                    
+                    <!-- Default Value (for input fields) -->
+                    <div x-show="['text_short', 'text_long', 'email', 'number', 'phone', 'date', 'time', 'radio', 'checkbox', 'dropdown', 'slider'].includes(selectedQuestion.type)">
+                        <div class="flex items-center justify-between mb-1">
+                            <label class="block text-sm font-medium text-gray-700">Default Value</label>
+                            <div class="relative">
+                                <button type="button"
+                                        @click="showMergeTagPicker = !showMergeTagPicker"
+                                        class="text-xs px-2 py-1 text-gray-600 hover:text-primary-600 hover:bg-gray-50 rounded flex items-center gap-1"
+                                        title="Insert merge tag">
+                                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 8h10M7 12h4m1 8l-4-4H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-3l-4 4z"/>
+                                    </svg>
+                                    <span>{..}</span>
+                                </button>
+                                
+                                <!-- Merge tag dropdown -->
+                                <div x-show="showMergeTagPicker" 
+                                     @click.away="showMergeTagPicker = false"
+                                     x-transition
+                                     class="absolute right-0 top-full mt-1 w-64 bg-white rounded-lg shadow-lg border border-gray-200 z-50 max-h-64 overflow-y-auto">
+                                    <div class="p-2 space-y-1">
+                                        <p class="text-xs font-semibold text-gray-700 px-2 py-1">Date/Time</p>
+                                        <button type="button" @click="insertDefaultValueMergeTag('{today}'); showMergeTagPicker = false" class="w-full text-left px-2 py-1 text-sm hover:bg-gray-50 rounded">
+                                            <code class="text-xs text-blue-600">{today}</code> - Current date
+                                        </button>
+                                        <button type="button" @click="insertDefaultValueMergeTag('{date:Y-m-d}'); showMergeTagPicker = false" class="w-full text-left px-2 py-1 text-sm hover:bg-gray-50 rounded">
+                                            <code class="text-xs text-blue-600">{date:Y-m-d}</code> - Custom date format
+                                        </button>
+                                        <button type="button" @click="insertDefaultValueMergeTag('{time}'); showMergeTagPicker = false" class="w-full text-left px-2 py-1 text-sm hover:bg-gray-50 rounded">
+                                            <code class="text-xs text-blue-600">{time}</code> - Current time
+                                        </button>
+                                        
+                                        <p class="text-xs font-semibold text-gray-700 px-2 py-1 mt-2">User Info</p>
+                                        <button type="button" @click="insertDefaultValueMergeTag('{user:email}'); showMergeTagPicker = false" class="w-full text-left px-2 py-1 text-sm hover:bg-gray-50 rounded">
+                                            <code class="text-xs text-blue-600">{user:email}</code> - User email
+                                        </button>
+                                        <button type="button" @click="insertDefaultValueMergeTag('{user:name}'); showMergeTagPicker = false" class="w-full text-left px-2 py-1 text-sm hover:bg-gray-50 rounded">
+                                            <code class="text-xs text-blue-600">{user:name}</code> - User full name
+                                        </button>
+                                        <button type="button" @click="insertDefaultValueMergeTag('{user:first_name}'); showMergeTagPicker = false" class="w-full text-left px-2 py-1 text-sm hover:bg-gray-50 rounded">
+                                            <code class="text-xs text-blue-600">{user:first_name}</code> - First name
+                                        </button>
+                                        <button type="button" @click="insertDefaultValueMergeTag('{user:last_name}'); showMergeTagPicker = false" class="w-full text-left px-2 py-1 text-sm hover:bg-gray-50 rounded">
+                                            <code class="text-xs text-blue-600">{user:last_name}</code> - Last name
+                                        </button>
+                                        
+                                        <p class="text-xs font-semibold text-gray-700 px-2 py-1 mt-2">Form Info</p>
+                                        <button type="button" @click="insertDefaultValueMergeTag('{form:title}'); showMergeTagPicker = false" class="w-full text-left px-2 py-1 text-sm hover:bg-gray-50 rounded">
+                                            <code class="text-xs text-blue-600">{form:title}</code> - Form title
+                                        </button>
+                                        <button type="button" @click="insertDefaultValueMergeTag('{form:id}'); showMergeTagPicker = false" class="w-full text-left px-2 py-1 text-sm hover:bg-gray-50 rounded">
+                                            <code class="text-xs text-blue-600">{form:id}</code> - Form ID
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <textarea x-model="selectedQuestion.config.default_value" 
+                                  x-ref="defaultValueTextarea"
+                                  @input="debouncedSave()"
+                                  rows="2"
+                                  class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500 font-mono text-sm"
+                                  :placeholder="getDefaultValuePlaceholder(selectedQuestion.type)"></textarea>
+                        
+                        <p class="text-xs text-gray-500 mt-1">
+                            <template x-if="['radio', 'checkbox', 'dropdown'].includes(selectedQuestion.type)">
+                                <span>For choice fields, the value must exactly match an option value to be auto-selected.</span>
+                            </template>
+                            <template x-if="!['radio', 'checkbox', 'dropdown'].includes(selectedQuestion.type)">
+                                <span>Supports static text and merge tags. Use {..} button to insert merge tags.</span>
+                            </template>
+                        </p>
+                    </div>
+                    
+                    <!-- Dynamic Population -->
+                    <div x-show="!['section_header', 'content_image', 'content_video', 'content_html', 'page_break'].includes(selectedQuestion.type)">
+                        <div class="flex items-center justify-between mb-2">
+                            <div>
+                                <label class="text-sm font-medium text-gray-700">Allow Dynamic Population</label>
+                                <p class="text-xs text-gray-500">Populate this field from URL parameters</p>
+                            </div>
+                            <button @click="if (!selectedQuestion.config.allow_dynamic_population) selectedQuestion.config.allow_dynamic_population = false; selectedQuestion.config.allow_dynamic_population = !selectedQuestion.config.allow_dynamic_population; markQuestionDirty(selectedQuestion); saveForm()"
+                                    :class="selectedQuestion.config.allow_dynamic_population ? 'bg-primary-600' : 'bg-gray-200'"
+                                    class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-shrink-0">
+                                <span :class="selectedQuestion.config.allow_dynamic_population ? 'translate-x-6' : 'translate-x-1'"
+                                      class="inline-block h-4 w-4 transform rounded-full bg-white transition-transform"></span>
+                            </button>
+                        </div>
+                        
+                        <div x-show="selectedQuestion.config.allow_dynamic_population" x-transition class="mt-2">
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Parameter Name</label>
+                            <input type="text" 
+                                   x-model="selectedQuestion.config.dynamic_population_parameter" 
+                                   @input="debouncedSave()"
+                                   placeholder="e.g., campaign_id"
+                                   class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500 text-sm">
+                            <p class="text-xs text-gray-500 mt-1">
+                                URL example: <code class="bg-gray-100 px-1 rounded">?<span x-text="selectedQuestion.config.dynamic_population_parameter || 'parameter'"></span>=value</code>
+                            </p>
+                        </div>
+                    </div>
+                    
+                    <!-- Auto-fill from Datasource (for text_short) -->
+                    <div x-show="selectedQuestion.type === 'text_short'" class="space-y-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">
+                                Auto-fill from Datasource
+                                <span class="text-xs font-normal text-gray-500 ml-1">(Optional)</span>
+                            </label>
+                            
+                            <!-- Loading state -->
+                            <div x-show="loadingDatasources" class="text-sm text-gray-500 py-2">
+                                Loading datasources...
+                            </div>
+                            
+                            <!-- No datasources -->
+                            <div x-show="!loadingDatasources && availableDatasources.length === 0" 
+                                 class="bg-gray-50 border border-gray-200 rounded-lg p-3">
+                                <p class="text-sm text-gray-600">No datasources available. Contact your administrator to create one.</p>
+                            </div>
+                            
+                            <!-- Datasource selector -->
+                            <div x-show="!loadingDatasources && availableDatasources.length > 0">
+                                <select x-model.number="selectedQuestion.config.datasource_id" 
+                                        x-init="(() => {
+                                            console.log('📝 [Datasource Init] text_short datasource selector initializing');
+                                            console.log('📝 [Datasource Init] Question datasource_id:', selectedQuestion.datasource_id);
+                                            console.log('📝 [Datasource Init] Config datasource_id:', selectedQuestion.config?.datasource_id);
+                                            
+                                            if (!selectedQuestion.config.datasource_id && selectedQuestion.datasource_id) {
+                                                selectedQuestion.config.datasource_id = Number(selectedQuestion.datasource_id);
+                                                console.log('📝 [Datasource Init] Synced from model to config:', selectedQuestion.config.datasource_id);
+                                            } else if (selectedQuestion.config.datasource_id) {
+                                                selectedQuestion.config.datasource_id = Number(selectedQuestion.config.datasource_id);
+                                                console.log('📝 [Datasource Init] Converted to number:', selectedQuestion.config.datasource_id);
+                                            }
+                                            if (selectedQuestion?.config?.datasource_id) { 
+                                                _lastDatasourceId = selectedQuestion.config.datasource_id;
+                                                console.log('📝 [Datasource Init] Set _lastDatasourceId:', _lastDatasourceId);
+                                            }
+                                        })()"
+                                        @change="selectedQuestion.datasource_id = selectedQuestion.config.datasource_id; onDatasourceSelected(); saveForm(); window.dispatchEvent(new CustomEvent('datasource-changed', { detail: { questionId: selectedQuestion.id } }))"
+                                        class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500">
+                                    <option value="">None (manual entry)</option>
+                                    <template x-for="ds in availableDatasources.filter(d => d && d.id)" :key="`ds_${ds.id}`">
+                                        <option :value="ds.id" 
+                                                :selected="ds.id == selectedQuestion.config.datasource_id"
+                                                x-text="ds.display_name || ds.name"></option>
+                                    </template>
+                                </select>
+                                <p class="text-xs text-gray-500 mt-1">Field will auto-populate based on datasource value</p>
+                            </div>
+                        </div>
+                        
+                        <!-- Info: No parent column warning -->
+                        <div x-show="selectedQuestion.config.datasource_id && !getSelectedDatasource()?.has_parent_column"
+                             class="bg-amber-50 border border-amber-200 rounded-lg p-3">
+                            <div class="flex items-start gap-2">
+                                <svg class="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
+                                    <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd"/>
+                                </svg>
+                                <div class="text-sm text-amber-800">
+                                    <p class="font-medium">No cascading available</p>
+                                    <p class="mt-1">This datasource doesn't have a parent column configured. Field will auto-fill without filtering.</p>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- Cascading Configuration (only if datasource selected and has parent column) -->
+                        <div x-show="selectedQuestion.config.datasource_id && getSelectedDatasource()?.has_parent_column">
+                            <label class="block text-sm font-medium text-gray-700 mb-2">
+                                Filter by Question
+                                <span class="text-xs font-normal text-gray-500 ml-1">(Cascading)</span>
+                            </label>
+                            <select x-model="selectedQuestion.config.parent_question_id" 
+                                    x-init="(() => {
+                                        if (selectedQuestion?.config?.parent_question_id && typeof selectedQuestion.config.parent_question_id === 'string') {
+                                            const numId = parseInt(selectedQuestion.config.parent_question_id);
+                                            if (!isNaN(numId) && String(numId) === selectedQuestion.config.parent_question_id) {
+                                                selectedQuestion.config.parent_question_id = numId;
+                                            }
+                                        }
+                                    })()"
+                                    @change="saveForm()"
+                                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500">
+                                <option value="">No filtering (show all results)</option>
+                                <template x-for="q in getParentableQuestions()" :key="q.id || q._tempId">
+                                    <option :value="q.id || q._tempId" 
+                                            :selected="selectedQuestion.config.parent_question_id == (q.id || q._tempId)"
+                                            x-text="q.label || 'Untitled Question'"></option>
+                                </template>
+                            </select>
+                            <p class="text-xs text-gray-500 mt-1">
+                                <template x-if="getParentableQuestions().length === 0">
+                                    <span class="text-amber-600">Add a dropdown question to enable cascading.</span>
+                                </template>
+                                <template x-if="getParentableQuestions().length > 0">
+                                    <span>Field will auto-fill when the selected question's value changes.</span>
+                                </template>
+                            </p>
+                        </div>
+                        
+                        <!-- Info box when datasource selected -->
+                        <div x-show="selectedQuestion.config.datasource_id" 
+                             class="bg-blue-50 border border-blue-200 rounded-lg p-3">
+                            <div class="flex items-start gap-2">
+                                <svg class="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
+                                    <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd"/>
+                                </svg>
+                                <div>
+                                    <p class="text-sm font-medium text-blue-800">Auto-fill Behavior</p>
+                                    <p class="text-xs text-blue-700 mt-1">
+                                        • If datasource returns 1 value: Field auto-fills<br>
+                                        • If datasource returns multiple values: User selects from dropdown<br>
+                                        • User can edit unless "Read-only" is enabled
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- Column Selector (for return_all_columns datasources) -->
+                        <div x-show="selectedQuestion.config.datasource_id && getSelectedDatasource()?.return_all_columns" 
+                             class="mt-4">
+                            <label class="block text-sm font-medium text-gray-700 mb-2">
+                                Data Column to Use
+                                <span class="text-xs font-normal text-gray-500 ml-1">(Required)</span>
+                            </label>
+                            
+                            <div x-data="{
+                                availableColumns: [],
+                                loadingColumns: false,
+                                
+                                async fetchColumns() {
+                                    this.loadingColumns = true;
+                                    const dsId = selectedQuestion.config.datasource_id;
+                                    if (!dsId) {
+                                        this.availableColumns = [];
+                                        this.loadingColumns = false;
+                                        return;
+                                    }
+                                    
+                                    try {
+                                        const response = await fetch('/api/datasources/' + dsId + '/preview/', {
+                                            credentials: 'include'
+                                        });
+                                        const data = await response.json();
+                                        
+                                        console.log('📊 [Columns] Preview response for DS' + dsId + ':', data);
+                                        
+                                        // Preview endpoint returns data in data.data.options
+                                        if (data.success && data.data && data.data.options && data.data.options.length > 0) {
+                                            const firstRow = data.data.options[0];
+                                            console.log('📊 [Columns] First row:', firstRow);
+                                            
+                                            if (firstRow.data) {
+                                                this.availableColumns = Object.keys(firstRow.data).sort();
+                                                console.log('✅ [Columns] Fetched ' + this.availableColumns.length + ' columns from DS' + dsId + ':', this.availableColumns);
+                                                console.log('📋 [Columns] Current saved column:', selectedQuestion.config.datasource_column);
+                                                
+                                                // Force Alpine to recognize the saved value after options load
+                                                this.$nextTick(() => {
+                                                    if (selectedQuestion.config.datasource_column) {
+                                                        console.log('🔄 [Columns] Re-applying saved value:', selectedQuestion.config.datasource_column);
+                                                    }
+                                                });
+                                            } else {
+                                                console.warn('⚠️ [Columns] No data object in preview for DS' + dsId + '. First row:', firstRow);
+                                                console.warn('⚠️ [Columns] Make sure datasource has return_all_columns enabled!');
+                                                this.availableColumns = [];
+                                            }
+                                        } else {
+                                            console.warn('⚠️ [Columns] No preview data for DS' + dsId + '. Response:', data);
+                                            if (data.data && !data.data.options) {
+                                                console.warn('⚠️ [Columns] Expected data.data.options but got:', data.data);
+                                            }
+                                            this.availableColumns = [];
+                                        }
+                                    } catch (error) {
+                                        console.error('❌ [Columns] Failed to fetch columns for DS' + dsId + ':', error);
+                                        this.availableColumns = [];
+                                    }
+                                    
+                                    this.loadingColumns = false;
+                                }
+                            }"
+                            x-init="fetchColumns()"
+                            @datasource-changed.window="if ($event.detail?.questionId === selectedQuestion.id) { fetchColumns(); }">
+                                
+                                <!-- Loading -->
+                                <div x-show="loadingColumns" class="text-sm text-gray-500 py-2">
+                                    Loading columns...
+                                </div>
+                                
+                                <!-- Column selector -->
+                                <div x-show="!loadingColumns && availableColumns.length > 0">
+                                    <select x-model="selectedQuestion.config.datasource_column" 
+                                            @change="markQuestionDirty(selectedQuestion); saveForm()"
+                                            class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500">
+                                        <option value="">Select a column...</option>
+                                        <template x-for="col in availableColumns" :key="col">
+                                            <option :value="col" 
+                                                    :selected="col === selectedQuestion.config.datasource_column"
+                                                    x-text="col"></option>
+                                        </template>
+                                    </select>
+                                    
+                                    <p class="text-xs text-gray-500 mt-1">
+                                        Choose which column from the datasource to populate this field with.
+                                    </p>
+                                </div>
+                                
+                                <!-- No columns warning -->
+                                <div x-show="!loadingColumns && availableColumns.length === 0" 
+                                     class="bg-yellow-50 border border-yellow-200 rounded-lg p-3">
+                                    <div class="flex items-start gap-2">
+                                        <svg class="w-5 h-5 text-yellow-600 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
+                                            <path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>
+                                        </svg>
+                                        <div class="text-sm text-yellow-800">
+                                            <p class="font-medium">Unable to fetch columns</p>
+                                            <p class="mt-1">Check browser console for details. Common issues:</p>
+                                            <ul class="mt-1 ml-4 list-disc space-y-1">
+                                                <li>Datasource has no data in the database</li>
+                                                <li>"Return all columns" checkbox not enabled</li>
+                                                <li>Database connection error</li>
+                                            </ul>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                     
                     <!-- Number Range Settings -->
@@ -1756,7 +2310,7 @@
                                 <label class="text-sm font-medium text-gray-700">Include Seconds</label>
                                 <p class="text-xs text-gray-500 mt-1">Show seconds in time picker (HH:MM:SS)</p>
                             </div>
-                            <button @click="if (selectedQuestion.config.include_seconds === undefined) selectedQuestion.config.include_seconds = false; selectedQuestion.config.include_seconds = !selectedQuestion.config.include_seconds; saveForm()"
+                            <button @click="if (selectedQuestion.config.include_seconds === undefined) selectedQuestion.config.include_seconds = false; selectedQuestion.config.include_seconds = !selectedQuestion.config.include_seconds; markQuestionDirty(selectedQuestion); saveForm()"
                                     :class="selectedQuestion.config.include_seconds ? 'bg-primary-600' : 'bg-gray-200'"
                                     class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors">
                                 <span :class="selectedQuestion.config.include_seconds ? 'translate-x-6' : 'translate-x-1'"
@@ -1874,7 +2428,7 @@
                                                @input="selectedQuestion.config.rows[index] = $event.target.value; debouncedSave()"
                                                class="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500"
                                                placeholder="e.g., Feature 1">
-                                        <button @click="selectedQuestion.config.rows.splice(index, 1); saveForm()"
+                                        <button @click="selectedQuestion.config.rows.splice(index, 1); markQuestionDirty(selectedQuestion); saveForm()"
                                                 class="px-3 py-2 text-red-600 hover:bg-red-50 rounded-lg">
                                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
@@ -1883,7 +2437,7 @@
                                     </div>
                                 </template>
                             </div>
-                            <button @click="if (!selectedQuestion.config.rows) selectedQuestion.config.rows = []; selectedQuestion.config.rows.push('Row ' + (selectedQuestion.config.rows.length + 1)); saveForm()"
+                            <button @click="if (!selectedQuestion.config.rows) selectedQuestion.config.rows = []; selectedQuestion.config.rows.push('Row ' + (selectedQuestion.config.rows.length + 1)); markQuestionDirty(selectedQuestion); saveForm()"
                                     class="mt-2 text-sm text-primary-600 hover:text-primary-700 flex items-center gap-1">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
@@ -1902,7 +2456,7 @@
                                                @input="selectedQuestion.config.matrix_columns[index] = $event.target.value; debouncedSave()"
                                                class="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500"
                                                placeholder="e.g., Poor">
-                                        <button @click="selectedQuestion.config.matrix_columns.splice(index, 1); saveForm()"
+                                        <button @click="selectedQuestion.config.matrix_columns.splice(index, 1); markQuestionDirty(selectedQuestion); saveForm()"
                                                 class="px-3 py-2 text-red-600 hover:bg-red-50 rounded-lg">
                                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
@@ -1911,7 +2465,7 @@
                                     </div>
                                 </template>
                             </div>
-                            <button @click="if (!selectedQuestion.config.matrix_columns) selectedQuestion.config.matrix_columns = []; selectedQuestion.config.matrix_columns.push('Column ' + (selectedQuestion.config.matrix_columns.length + 1)); saveForm()"
+                            <button @click="if (!selectedQuestion.config.matrix_columns) selectedQuestion.config.matrix_columns = []; selectedQuestion.config.matrix_columns.push('Column ' + (selectedQuestion.config.matrix_columns.length + 1)); markQuestionDirty(selectedQuestion); saveForm()"
                                     class="mt-2 text-sm text-primary-600 hover:text-primary-700 flex items-center gap-1">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
@@ -1935,7 +2489,7 @@
                                                @input="selectedQuestion.config.rows[index] = $event.target.value; debouncedSave()"
                                                class="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500"
                                                placeholder="e.g., Full Name">
-                                        <button @click="selectedQuestion.config.rows.splice(index, 1); saveForm()"
+                                        <button @click="selectedQuestion.config.rows.splice(index, 1); markQuestionDirty(selectedQuestion); saveForm()"
                                                 class="px-3 py-2 text-red-600 hover:bg-red-50 rounded-lg">
                                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
@@ -1944,7 +2498,7 @@
                                     </div>
                                 </template>
                             </div>
-                            <button @click="if (!selectedQuestion.config.rows) selectedQuestion.config.rows = []; selectedQuestion.config.rows.push('Row ' + (selectedQuestion.config.rows.length + 1)); saveForm()"
+                            <button @click="if (!selectedQuestion.config.rows) selectedQuestion.config.rows = []; selectedQuestion.config.rows.push('Row ' + (selectedQuestion.config.rows.length + 1)); markQuestionDirty(selectedQuestion); saveForm()"
                                     class="mt-2 text-sm text-primary-600 hover:text-primary-700 flex items-center gap-1">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
@@ -1963,7 +2517,7 @@
                                                @input="selectedQuestion.config.table_columns[index] = $event.target.value; debouncedSave()"
                                                class="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500"
                                                placeholder="e.g., Address">
-                                        <button @click="selectedQuestion.config.table_columns.splice(index, 1); saveForm()"
+                                        <button @click="selectedQuestion.config.table_columns.splice(index, 1); markQuestionDirty(selectedQuestion); saveForm()"
                                                 class="px-3 py-2 text-red-600 hover:bg-red-50 rounded-lg">
                                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
@@ -1972,7 +2526,7 @@
                                     </div>
                                 </template>
                             </div>
-                            <button @click="if (!selectedQuestion.config.table_columns) selectedQuestion.config.table_columns = []; selectedQuestion.config.table_columns.push('Column ' + (selectedQuestion.config.table_columns.length + 1)); saveForm()"
+                            <button @click="if (!selectedQuestion.config.table_columns) selectedQuestion.config.table_columns = []; selectedQuestion.config.table_columns.push('Column ' + (selectedQuestion.config.table_columns.length + 1)); markQuestionDirty(selectedQuestion); saveForm()"
                                     class="mt-2 text-sm text-primary-600 hover:text-primary-700 flex items-center gap-1">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
@@ -1988,7 +2542,7 @@
                     <div x-show="selectedQuestion.type === 'section_header'" class="space-y-4">
                         <div class="flex items-center justify-between">
                             <label class="text-sm font-medium text-gray-700">Show Divider Line</label>
-                            <button @click="if (selectedQuestion.config.show_divider === undefined) selectedQuestion.config.show_divider = true; selectedQuestion.config.show_divider = !selectedQuestion.config.show_divider; saveForm()"
+                            <button @click="if (selectedQuestion.config.show_divider === undefined) selectedQuestion.config.show_divider = true; selectedQuestion.config.show_divider = !selectedQuestion.config.show_divider; markQuestionDirty(selectedQuestion); saveForm()"
                                     :class="selectedQuestion.config.show_divider !== false ? 'bg-primary-600' : 'bg-gray-200'"
                                     class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors">
                                 <span :class="selectedQuestion.config.show_divider !== false ? 'translate-x-6' : 'translate-x-1'"
@@ -2168,7 +2722,7 @@
                         </div>
                         <div class="flex items-center justify-between">
                             <label class="text-sm font-medium text-gray-700">Allow Multiple Files</label>
-                            <button @click="selectedQuestion.config.multiple = !selectedQuestion.config.multiple; saveForm()"
+                            <button @click="selectedQuestion.config.multiple = !selectedQuestion.config.multiple; markQuestionDirty(selectedQuestion); saveForm()"
                                     :class="selectedQuestion.config.multiple ? 'bg-primary-600' : 'bg-gray-200'"
                                     class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors">
                                 <span :class="selectedQuestion.config.multiple ? 'translate-x-6' : 'translate-x-1'"
@@ -3203,7 +3757,7 @@
                                             <div x-show="showTags" @click.away="showTags = false"
                                                  class="absolute right-0 top-6 z-50 w-64 bg-white border border-gray-200 rounded-lg shadow-lg p-2 max-h-48 overflow-y-auto">
                                                 <template x-for="tag in getMergeTags().slice(0, 10)" :key="tag.tag">
-                                                    <button @click="insertMergeTag('subject', tag.tag); showTags = false"
+                                                    <button @click="insertNotificationMergeTag('subject', tag.tag); showTags = false"
                                                             type="button"
                                                             class="w-full text-left px-2 py-1.5 text-xs hover:bg-gray-100 rounded flex justify-between">
                                                         <span class="text-gray-700" x-text="tag.label"></span>
@@ -3222,28 +3776,117 @@
                                 <div>
                                     <div class="flex items-center justify-between mb-1">
                                         <label class="block text-sm font-medium text-gray-700">Message</label>
-                                        <div x-data="{ showTags: false }" class="relative">
-                                            <button @click="showTags = !showTags" type="button"
-                                                    class="text-xs text-primary-600 hover:text-primary-700 flex items-center gap-1">
-                                                <span>{..}</span> Merge Tags
-                                            </button>
-                                            <div x-show="showTags" @click.away="showTags = false"
-                                                 class="absolute right-0 top-6 z-50 w-64 bg-white border border-gray-200 rounded-lg shadow-lg p-2 max-h-64 overflow-y-auto">
-                                                <template x-for="tag in getMergeTags()" :key="tag.tag">
-                                                    <button @click="insertMergeTag('message', tag.tag); showTags = false"
-                                                            type="button"
-                                                            class="w-full text-left px-2 py-1.5 text-xs hover:bg-gray-100 rounded flex justify-between">
-                                                        <span class="text-gray-700" x-text="tag.label"></span>
-                                                        <code class="text-gray-500" x-text="tag.tag"></code>
-                                                    </button>
-                                                </template>
+                                        <div class="flex items-center gap-2">
+                                            <!-- Conditional Block Builder -->
+                                            <div x-data="{ showConditional: false }" class="relative">
+                                                <button @click="showConditional = !showConditional" type="button"
+                                                        class="text-xs text-primary-600 hover:text-primary-700 flex items-center gap-1">
+                                                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z"/>
+                                                    </svg>
+                                                    Conditional Block
+                                                </button>
+                                                <div x-show="showConditional" 
+                                                     x-cloak
+                                                     @click.away="showConditional = false"
+                                                     class="absolute right-0 top-6 z-50 w-80 bg-white border border-gray-200 rounded-lg shadow-lg p-4">
+                                                    <h4 class="text-xs font-semibold text-gray-900 mb-3">Insert Conditional Block</h4>
+                                                    
+                                                    <div class="space-y-3">
+                                                        <!-- Field Selection -->
+                                                        <div>
+                                                            <label class="block text-xs font-medium text-gray-700 mb-1">Field</label>
+                                                            <select x-model="conditionalBlockBuilder.fieldId" 
+                                                                    class="w-full px-2 py-1.5 text-xs border border-gray-300 rounded font-mono">
+                                                                <option value="">Select field...</option>
+                                                                <template x-for="field in getOrderedFieldsForConditions()" :key="field.id">
+                                                                    <option :value="field.id"
+                                                                            x-text="`${field.label || 'Question ' + field.id} [${field.id}]`"></option>
+                                                                </template>
+                                                            </select>
+                                                            <p class="text-xs text-gray-500 mt-1">The number in brackets is the field ID used in the condition</p>
+                                                        </div>
+                                                        
+                                                        <!-- Operator Selection -->
+                                                        <div>
+                                                            <label class="block text-xs font-medium text-gray-700 mb-1">Operator</label>
+                                                            <select x-model="conditionalBlockBuilder.operator" 
+                                                                    class="w-full px-2 py-1.5 text-xs border border-gray-300 rounded">
+                                                                <option value="is">is (equals)</option>
+                                                                <option value="isnot">is not (not equals)</option>
+                                                                <option value="contains">contains</option>
+                                                                <option value="not_contains">does not contain</option>
+                                                                <option value="starts_with">starts with</option>
+                                                                <option value="ends_with">ends with</option>
+                                                                <option value="greater_than">greater than</option>
+                                                                <option value="less_than">less than</option>
+                                                                <option value="is_empty">is empty</option>
+                                                                <option value="is_not_empty">is not empty</option>
+                                                            </select>
+                                                        </div>
+                                                        
+                                                        <!-- Value Input (hide for is_empty/is_not_empty) -->
+                                                        <div x-show="conditionalBlockBuilder.operator !== 'is_empty' && conditionalBlockBuilder.operator !== 'is_not_empty'">
+                                                            <label class="block text-xs font-medium text-gray-700 mb-1">Value</label>
+                                                            <input type="text" x-model="conditionalBlockBuilder.value"
+                                                                   class="w-full px-2 py-1.5 text-xs border border-gray-300 rounded"
+                                                                   placeholder="Enter comparison value">
+                                                        </div>
+                                                        
+                                                        <!-- Include Else Block -->
+                                                        <div>
+                                                            <label class="flex items-center gap-2 cursor-pointer">
+                                                                <input type="checkbox" x-model="conditionalBlockBuilder.includeElse"
+                                                                       class="rounded border-gray-300 text-primary-600 focus:ring-primary-500">
+                                                                <span class="text-xs text-gray-700">Include [else] block</span>
+                                                            </label>
+                                                        </div>
+                                                        
+                                                        <!-- Insert Button -->
+                                                        <button @click="insertConditionalBlock(); showConditional = false"
+                                                                :disabled="!conditionalBlockBuilder.fieldId"
+                                                                class="w-full px-3 py-1.5 text-xs font-medium text-white bg-primary-600 rounded hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed">
+                                                            Insert Block
+                                                        </button>
+                                                    </div>
+                                                    
+                                                    <!-- Help Text -->
+                                                    <div class="mt-3 pt-3 border-t border-gray-200">
+                                                        <p class="text-xs text-gray-500 mb-1">Example with field reference:</p>
+                                                        <div class="text-xs text-gray-700 bg-gray-50 px-2 py-1 rounded">
+                                                            <code class="block">[if field:123 is "VIP"]</code>
+                                                            <code class="block text-gray-500">&lt;!-- Customer Type --&gt;</code>
+                                                            <code class="block ml-4">Special VIP message</code>
+                                                            <code class="block">[/if]</code>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            
+                                            <!-- Merge Tags -->
+                                            <div x-data="{ showTags: false }" class="relative">
+                                                <button @click="showTags = !showTags" type="button"
+                                                        class="text-xs text-primary-600 hover:text-primary-700 flex items-center gap-1">
+                                                    <span>{..}</span> Merge Tags
+                                                </button>
+                                                <div x-show="showTags" @click.away="showTags = false"
+                                                     class="absolute right-0 top-6 z-50 w-64 bg-white border border-gray-200 rounded-lg shadow-lg p-2 max-h-64 overflow-y-auto">
+                                                    <template x-for="tag in getMergeTags()" :key="tag.tag">
+                                                        <button @click="insertNotificationMergeTag('message', tag.tag); showTags = false"
+                                                                type="button"
+                                                                class="w-full text-left px-2 py-1.5 text-xs hover:bg-gray-100 rounded flex justify-between">
+                                                            <span class="text-gray-700" x-text="tag.label"></span>
+                                                            <code class="text-gray-500" x-text="tag.tag"></code>
+                                                        </button>
+                                                    </template>
+                                                </div>
                                             </div>
                                         </div>
                                     </div>
                                     <textarea x-model="editingNotification.message" rows="8"
                                               class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500 font-mono"
                                               placeholder="Enter your email message here. You can use HTML and merge tags."></textarea>
-                                    <p class="text-xs text-gray-500 mt-1">HTML is supported. Use {all_fields} to include all submitted values.</p>
+                                    <p class="text-xs text-gray-500 mt-1">HTML is supported. Use {all_fields} to include all submitted values. Use conditional blocks for dynamic content.</p>
                                 </div>
                                 
                                 <!-- Options -->
@@ -5171,11 +5814,21 @@ function formBuilder(formId) {
         editingNotification: null,
         editingNotificationIndex: -1,
         replyToManuallySet: false,  // Track if Reply To has been manually edited
+        conditionalBlockBuilder: {
+            fieldId: '',
+            operator: 'is',
+            value: '',
+            includeElse: false
+        },
         selectedQuestion: null,
         selectedSection: null,
         selectedSectionIndex: null,
         selectedQuestionIndex: null,
         showPreview: false,
+        
+        // Dirty tracking for performance optimization
+        dirtyQuestions: new Set(), // Track which questions have been modified
+        dirtySections: new Set(), // Track which sections have been modified
         showSettings: false,
         showThemeEditor: false,
         editingSlug: false,
@@ -5191,6 +5844,7 @@ function formBuilder(formId) {
         loadingNotificationLogs: false,
         resendingNotificationId: null,
         showConfirmations: false,
+        showMergeTagPicker: false,
         confirmations: [],
         editingConfirmation: null,
         editingConfirmationIndex: -1,
@@ -5514,22 +6168,34 @@ function formBuilder(formId) {
         },
         
         onDatasourceSelected() {
+            const currentDatasourceId = this.selectedQuestion?.config?.datasource_id;
+            
             // Prevent rapid-fire calls
-            if (this._lastDatasourceId === this.selectedQuestion?.config?.datasource_id) {
+            if (this._lastDatasourceId === currentDatasourceId) {
                 return;
             }
             
-            this._lastDatasourceId = this.selectedQuestion?.config?.datasource_id;
+            // Check if this is the first call (initial load) vs an actual change
+            const isInitialLoad = this._lastDatasourceId === undefined;
+            const hasActuallyChanged = !isInitialLoad && this._lastDatasourceId !== currentDatasourceId;
             
-            console.log('🔄 [Builder] Datasource selected:', this.selectedQuestion?.config?.datasource_id);
-            console.log('🔄 [Builder] Selected question config:', this.selectedQuestion?.config);
+            this._lastDatasourceId = currentDatasourceId;
+            
+            console.log('🔄 [Builder] Datasource selected:', currentDatasourceId);
+            console.log('🔄 [Builder] Is initial load:', isInitialLoad, 'Has changed:', hasActuallyChanged);
             
             // Clear preview when datasource changes
             this.datasourcePreview = [];
             
-            // Also clear parent question if datasource changes
-            if (this.selectedQuestion?.config) {
+            // Only clear parent question if datasource actually changed (not on initial load)
+            if (hasActuallyChanged && this.selectedQuestion?.config) {
+                console.log('🔄 [Builder] Clearing parent_question_id due to datasource change');
                 this.selectedQuestion.config.parent_question_id = null;
+            }
+            
+            // Sync model-level datasource_id with config value for consistency
+            if (this.selectedQuestion) {
+                this.selectedQuestion.datasource_id = currentDatasourceId || null;
             }
         },
         
@@ -5988,6 +6654,9 @@ function formBuilder(formId) {
             
             section.questions.push(question);
             
+            // Mark new question as dirty
+            this.markQuestionDirty(question);
+            
             // Use $nextTick to ensure DOM is ready before selecting
             this.$nextTick(() => {
                 const questionIndex = section.questions.length - 1;
@@ -6030,6 +6699,12 @@ function formBuilder(formId) {
             this.form.sections[sectionIndex].questions.splice(questionIndex, 1);
             this.selectedQuestion = null;
             
+            // Remove from dirty tracking
+            const questionId = question.id || question._tempId;
+            if (questionId) {
+                this.dirtyQuestions.delete(questionId);
+            }
+            
             // Save to update order of remaining questions
             this.saveForm();
         },
@@ -6050,11 +6725,35 @@ function formBuilder(formId) {
                 if (!question.config) {
                     question.config = {};
                 }
+                // Ensure default_value is initialized (even if empty)
+                if (question.config.default_value === undefined) {
+                    question.config.default_value = '';
+                }
                 // Ensure columns property exists and convert to number
                 if (question.config.columns === undefined || question.config.columns === null) {
                     question.config.columns = 1;
                 } else {
                     question.config.columns = parseInt(question.config.columns);
+                }
+                
+                // Sync datasource_id: prioritize config value over model field for consistency
+                // This fixes issues where they get out of sync
+                if (question.config.datasource_id && question.datasource_id !== question.config.datasource_id) {
+                    console.log(`🔧 [Builder] Syncing datasource_id: model=${question.datasource_id} -> config=${question.config.datasource_id}`);
+                    question.datasource_id = question.config.datasource_id;
+                } else if (question.datasource_id && !question.config.datasource_id) {
+                    // If model has it but config doesn't, sync the other way
+                    question.config.datasource_id = question.datasource_id;
+                }
+                
+                // Debug logging for text_short with datasource
+                if (question.type === 'text_short' && (question.datasource_id || question.config.datasource_id)) {
+                    console.log(`📝 [Builder] Loading text_short Q${question.id}:`, {
+                        datasource_id: question.datasource_id,
+                        config_datasource_id: question.config.datasource_id,
+                        parent_question_id: question.config.parent_question_id,
+                        readonly: question.config.readonly
+                    });
                 }
                 
                 this.selectedQuestion = question;
@@ -6113,6 +6812,129 @@ function formBuilder(formId) {
         removeOption(index) {
             this.selectedQuestion.options.splice(index, 1);
             this.saveForm();
+        },
+        
+        moveOption(index, direction) {
+            const newIndex = index + direction;
+            if (newIndex < 0 || newIndex >= this.selectedQuestion.options.length) {
+                return; // Can't move beyond bounds
+            }
+            
+            // Swap the options
+            const temp = this.selectedQuestion.options[index];
+            this.selectedQuestion.options[index] = this.selectedQuestion.options[newIndex];
+            this.selectedQuestion.options[newIndex] = temp;
+            
+            this.saveForm();
+        },
+        
+        sortOptionsAlphabetically() {
+            if (!this.selectedQuestion.options || this.selectedQuestion.options.length === 0) {
+                return;
+            }
+            
+            // Sort by label
+            this.selectedQuestion.options.sort((a, b) => {
+                return a.label.localeCompare(b.label, undefined, { sensitivity: 'base' });
+            });
+            
+            this.saveForm();
+        },
+        
+        /**
+         * Insert a merge tag into the default value field at cursor position
+         * @param {string} mergeTag - The merge tag to insert
+         */
+        insertDefaultValueMergeTag(mergeTag) {
+            try {
+                console.log('[insertDefaultValueMergeTag] START - Tag:', mergeTag);
+                console.log('[insertDefaultValueMergeTag] selectedQuestion exists?', !!this.selectedQuestion);
+                
+                if (!this.selectedQuestion) {
+                    console.warn('[insertDefaultValueMergeTag] No question selected - ABORTING');
+                    alert('Please select a question first!');
+                    return;
+                }
+                
+                console.log('[insertDefaultValueMergeTag] Question ID:', this.selectedQuestion.id || this.selectedQuestion._tempId);
+                console.log('[insertDefaultValueMergeTag] Question type:', this.selectedQuestion.type);
+                
+                // Ensure config object exists
+                if (!this.selectedQuestion.config) {
+                    console.log('[insertDefaultValueMergeTag] Creating config object');
+                    this.selectedQuestion.config = {};
+                }
+                
+                console.log('[insertDefaultValueMergeTag] Config exists:', !!this.selectedQuestion.config);
+                
+                // Get current value or initialize as empty string
+                const currentValue = this.selectedQuestion.config.default_value || '';
+                console.log('[insertDefaultValueMergeTag] Current value:', JSON.stringify(currentValue));
+                
+                // Append merge tag to current value with a space after for better UX
+                // Only add space if there's existing content and it doesn't end with a space
+                const needsSpaceBefore = currentValue && !currentValue.endsWith(' ');
+                const needsSpaceAfter = true; // Always add space after for combining tags
+                
+                const newValue = currentValue + 
+                    (needsSpaceBefore ? ' ' : '') + 
+                    mergeTag + 
+                    (needsSpaceAfter ? ' ' : '');
+                
+                console.log('[insertDefaultValueMergeTag] New value:', JSON.stringify(newValue));
+                
+                // Set directly - simple assignment
+                this.selectedQuestion.config.default_value = newValue;
+                
+                console.log('[insertDefaultValueMergeTag] After direct assignment:', JSON.stringify(this.selectedQuestion.config.default_value));
+                
+                // Try accessing the textarea element directly
+                const textarea = this.$refs.defaultValueTextarea;
+                if (textarea) {
+                    console.log('[insertDefaultValueMergeTag] Textarea found, value:', textarea.value);
+                    textarea.value = newValue;
+                    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+                    console.log('[insertDefaultValueMergeTag] Textarea updated directly');
+                } else {
+                    console.warn('[insertDefaultValueMergeTag] Textarea ref not found');
+                }
+                
+                // Force a UI update
+                this.$nextTick(() => {
+                    console.log('[insertDefaultValueMergeTag] NextTick - value is:', this.selectedQuestion.config.default_value);
+                });
+                
+                // Save the change
+                this.debouncedSave();
+                
+                console.log('[insertDefaultValueMergeTag] COMPLETE');
+            } catch (error) {
+                console.error('[insertDefaultValueMergeTag] ERROR:', error);
+                alert('Error inserting merge tag: ' + error.message);
+            }
+        },
+        
+        /**
+         * Get placeholder text for default value field based on question type
+         * @param {string} type - Question type
+         * @returns {string} Placeholder text
+         */
+        getDefaultValuePlaceholder(type) {
+            const placeholders = {
+                'text_short': 'e.g., Enter static text or use {user:name}',
+                'text_long': 'e.g., Enter static text or use merge tags',
+                'email': 'e.g., {user:email} or email@example.com',
+                'number': 'e.g., 0 or 100',
+                'phone': 'e.g., +1234567890',
+                'date': 'e.g., {today} or 2026-01-09',
+                'time': 'e.g., {time} or 09:00',
+                'radio': 'e.g., Option 1 (must match option value exactly)',
+                'checkbox': 'e.g., Option 1 (must match option value exactly)',
+                'dropdown': 'e.g., Option 1 (must match option value exactly)',
+                'slider': 'e.g., 50 (numeric value within min/max range)'
+            };
+            
+            return placeholders[type] || 'Enter default value';
         },
         
         getQuestionTypeLabel(type) {
@@ -6293,8 +7115,37 @@ function formBuilder(formId) {
             }
         },
         
+        // Mark a question as dirty (modified) so it will be saved
+        markQuestionDirty(question) {
+            const questionId = question.id || question._tempId;
+            if (questionId) {
+                this.dirtyQuestions.add(questionId);
+                console.log(`🔧 [Dirty Tracking] Marked Q${questionId} as dirty. Total dirty: ${this.dirtyQuestions.size}`);
+            }
+        },
+        
+        // Mark a section as dirty (modified) so it will be saved
+        markSectionDirty(section) {
+            const sectionId = section.id || section._tempId;
+            if (sectionId) {
+                this.dirtySections.add(sectionId);
+            }
+        },
+        
         // Save with debounce
         debouncedSave() {
+            console.log('⏱️ [Performance] debouncedSave() called at', new Date().toISOString());
+            
+            // Mark currently selected question as dirty since something changed
+            if (this.selectedQuestion) {
+                this.markQuestionDirty(this.selectedQuestion);
+            }
+            
+            // Mark currently selected section as dirty if section settings changed
+            if (this.selectedSection) {
+                this.markSectionDirty(this.selectedSection);
+            }
+            
             clearTimeout(this.saveTimeout);
             this.saveTimeout = setTimeout(() => this.saveForm(), 500);
         },
@@ -6306,9 +7157,13 @@ function formBuilder(formId) {
         },
         
         async saveForm() {
+            const startTime = performance.now();
+            console.log('\n⏱️ [Performance] ═══════════════════════════════════════');
+            console.log('⏱️ [Performance] saveForm() START at', new Date().toISOString());
+            
             // Prevent concurrent saves to avoid race conditions
             if (this._isSaving) {
-                console.log('Save already in progress, queuing...');
+                console.log('⏱️ [Performance] Save already in progress, queuing...');
                 this._saveQueued = true;
                 return;
             }
@@ -6335,10 +7190,16 @@ function formBuilder(formId) {
                 
                 if (this.formId) {
                     // Update existing form
+                    const formMetaStart = performance.now();
+                    console.log('⏱️ [Performance] Saving form metadata...');
+                    
                     const response = await api(`forms/${this.formId}/`, {
                         method: 'PATCH',
                         body: JSON.stringify(payload)
                     });
+                    
+                    const formMetaEnd = performance.now();
+                    console.log(`⏱️ [Performance] Form metadata saved in ${(formMetaEnd - formMetaStart).toFixed(2)}ms`);
                     
                     // Update form with server response to ensure status and other fields are in sync
                     if (response.data) {
@@ -6355,7 +7216,11 @@ function formBuilder(formId) {
                     }
                     
                     // Save sections and questions
+                    const sectionsStart = performance.now();
+                    console.log('⏱️ [Performance] Saving sections and questions...');
                     await this.saveSections();
+                    const sectionsEnd = performance.now();
+                    console.log(`⏱️ [Performance] Sections saved in ${(sectionsEnd - sectionsStart).toFixed(2)}ms`);
                 } else {
                     // Create new form
                     const response = await api('forms/', {
@@ -6374,12 +7239,31 @@ function formBuilder(formId) {
                 }
                 
                 this.saveStatus = 'saved';
+                
+                const historyStart = performance.now();
                 this.pushHistory();
+                const historyEnd = performance.now();
+                console.log(`⏱️ [Performance] History pushed in ${(historyEnd - historyStart).toFixed(2)}ms`);
+                
+                // Clear any remaining dirty flags (should already be cleared individually)
+                const remainingDirty = this.dirtyQuestions.size;
+                if (remainingDirty > 0) {
+                    console.log(`⏱️ [Performance] Clearing ${remainingDirty} remaining dirty flags`);
+                    this.dirtyQuestions.clear();
+                    this.dirtySections.clear();
+                }
+                
+                const totalTime = performance.now() - startTime;
+                console.log(`⏱️ [Performance] ✅ TOTAL SAVE TIME: ${totalTime.toFixed(2)}ms`);
+                console.log('⏱️ [Performance] ═══════════════════════════════════════\n');
                 
                 setTimeout(() => {
                     if (this.saveStatus === 'saved') this.saveStatus = null;
                 }, 2000);
             } catch (error) {
+                const totalTime = performance.now() - startTime;
+                console.log(`⏱️ [Performance] ❌ SAVE FAILED after ${totalTime.toFixed(2)}ms`);
+                console.log('⏱️ [Performance] ═══════════════════════════════════════\n');
                 this.saveStatus = 'error';
                 showToast(error.message, 'error');
             } finally {
@@ -6388,7 +7272,7 @@ function formBuilder(formId) {
                 
                 // If a save was queued while we were saving, run it now
                 if (this._saveQueued) {
-                    console.log('Running queued save...');
+                    console.log('⏱️ [Performance] Running queued save...');
                     this._saveQueued = false;
                     setTimeout(() => this.saveForm(), 100);
                 }
@@ -6578,6 +7462,9 @@ function formBuilder(formId) {
         },
         
         async saveSections() {
+            const sectionsStartTime = performance.now();
+            console.log(`⏱️ [Performance]   📂 Total sections: ${this.form.sections.length}`);
+            
             // Separate sections into new and existing
             const newSections = [];
             const existingSections = [];
@@ -6592,6 +7479,8 @@ function formBuilder(formId) {
                     newSections.push(section);
                 }
             }
+            
+            console.log(`⏱️ [Performance]   📂 New sections: ${newSections.length}, Existing: ${existingSections.length}`);
             
             // Create new sections first
             for (const section of newSections) {
@@ -6633,14 +7522,24 @@ function formBuilder(formId) {
                 }
                 
             // Save questions for each section
+            const questionsStartTime = performance.now();
+            let totalQuestions = 0;
             for (const section of this.form.sections) {
                 if (section.id) {
-                await this.saveQuestions(section);
+                    totalQuestions += section.questions?.length || 0;
+                    const sectionQuestionsStart = performance.now();
+                    await this.saveQuestions(section);
+                    const sectionQuestionsEnd = performance.now();
+                    console.log(`⏱️ [Performance]     📝 Section "${section.title}" questions saved in ${(sectionQuestionsEnd - sectionQuestionsStart).toFixed(2)}ms (${section.questions?.length || 0} questions)`);
                 }
             }
+            const questionsEndTime = performance.now();
+            console.log(`⏱️ [Performance]   📝 ALL questions saved in ${(questionsEndTime - questionsStartTime).toFixed(2)}ms (${totalQuestions} total)`);
         },
         
         async saveQuestions(section) {
+            const saveQuestionsStart = performance.now();
+            
             // Separate new and existing questions
             const newQuestions = [];
             const existingQuestions = [];
@@ -6661,6 +7560,8 @@ function formBuilder(formId) {
                     newQuestions.push(question);
                 }
             }
+            
+            console.log(`⏱️ [Performance]       ➤ New: ${newQuestions.length}, Existing: ${existingQuestions.length}`);
             
             // Create new questions first
             for (const question of newQuestions) {
@@ -6692,12 +7593,6 @@ function formBuilder(formId) {
                     }))
                 };
                 
-                    if (question.type === 'dropdown_dynamic') {
-                        console.log(`💾 [Builder] Saving dynamic dropdown Q"${question.label}"`);
-                        console.log(`💾 [Builder] Payload datasource_id: ${payload.datasource_id}`);
-                        console.log(`💾 [Builder] Payload config:`, payload.config);
-                    }
-                
                     const response = await api(`forms/${this.formId}/sections/${section.id}/questions/`, {
                         method: 'POST',
                         body: JSON.stringify(payload)
@@ -6707,6 +7602,11 @@ function formBuilder(formId) {
                     // Track temp ID to real ID mapping for subsequent questions
                     if (oldTempId) {
                         this._tempIdToRealId[oldTempId] = question.id;
+                        // Update dirty tracking from temp ID to real ID
+                        if (this.dirtyQuestions.has(oldTempId)) {
+                            this.dirtyQuestions.delete(oldTempId);
+                            this.dirtyQuestions.add(question.id);
+                        }
                     }
                     delete question._tempId;
                     
@@ -6731,8 +7631,19 @@ function formBuilder(formId) {
                 this.updateQuestionReferences(this._tempIdToRealId);
             }
                 
+            // Filter existing questions to only those that are dirty (modified)
+            const dirtyExistingQuestions = existingQuestions.filter(q => {
+                const questionId = q.id || q._tempId;
+                return this.dirtyQuestions.has(questionId);
+            });
+            
             // Update existing questions (without order_index)
-            for (const question of existingQuestions) {
+            const existingUpdateStart = performance.now();
+            console.log(`⏱️ [Performance]       ➤ ${existingQuestions.length} existing questions (${dirtyExistingQuestions.length} dirty, will update)`);
+            
+            for (const question of dirtyExistingQuestions) {
+                const questionUpdateStart = performance.now();
+                
                 const payload = {
                     type: question.type,
                     label: question.label,
@@ -6749,12 +7660,6 @@ function formBuilder(formId) {
                     }))
                 };
                 
-                if (question.type === 'dropdown_dynamic') {
-                    console.log(`💾 [Builder] Updating dynamic dropdown Q${question.id} "${question.label}"`);
-                    console.log(`💾 [Builder] Payload datasource_id: ${payload.datasource_id}`);
-                    console.log(`💾 [Builder] Payload config:`, payload.config);
-                }
-                
                 const response = await api(`forms/${this.formId}/sections/${section.id}/questions/${question.id}/`, {
                     method: 'PATCH',
                     body: JSON.stringify(payload)
@@ -6769,9 +7674,23 @@ function formBuilder(formId) {
                         }
                     });
                 }
+                
+                const questionUpdateEnd = performance.now();
+                const questionTime = (questionUpdateEnd - questionUpdateStart).toFixed(2);
+                if (questionTime > 100) {
+                    console.log(`⏱️ [Performance]         ⚠️  Q${question.id} took ${questionTime}ms (SLOW!)`);
+                }
+                
+                // Clear dirty flag after successful update
+                const questionId = question.id || question._tempId;
+                this.dirtyQuestions.delete(questionId);
             }
             
+            const existingUpdateEnd = performance.now();
+            console.log(`⏱️ [Performance]       ✓ ${dirtyExistingQuestions.length} dirty questions updated in ${(existingUpdateEnd - existingUpdateStart).toFixed(2)}ms`);
+            
             // Finally, reorder all questions using the dedicated endpoint
+            const reorderStart = performance.now();
             if (section.questions.length > 0 && section.questions.every(q => q.id)) {
                 const questionIds = section.questions.map(q => q.id);
                 await api(`forms/${this.formId}/sections/${section.id}/questions/reorder/`, {
@@ -6780,7 +7699,12 @@ function formBuilder(formId) {
                         question_ids: questionIds
                     })
                 });
+                const reorderEnd = performance.now();
+                console.log(`⏱️ [Performance]       ✓ Questions reordered in ${(reorderEnd - reorderStart).toFixed(2)}ms`);
             }
+            
+            const saveQuestionsEnd = performance.now();
+            console.log(`⏱️ [Performance]       ✅ saveQuestions() complete in ${(saveQuestionsEnd - saveQuestionsStart).toFixed(2)}ms`);
         },
         
         async saveOptions(section, question) {
@@ -8096,6 +9020,43 @@ function formBuilder(formId) {
         },
         
         /**
+         * Get ordered fields for conditional block builder.
+         * Returns fields in the same order they appear in the form.
+         * @return {Array} List of field objects with id, label, and type
+         */
+        getOrderedFieldsForConditions() {
+            const fields = [];
+            
+            // Sort sections by order_index
+            const sortedSections = [...this.form.sections].sort((a, b) => 
+                (a.order_index || 0) - (b.order_index || 0)
+            );
+            
+            // For each section, get sorted questions
+            for (const section of sortedSections) {
+                const sortedQuestions = [...section.questions].sort((a, b) => 
+                    (a.order_index || 0) - (b.order_index || 0)
+                );
+                
+                // Filter out non-input types and add to fields array
+                for (const question of sortedQuestions) {
+                    const nonInputTypes = ['content', 'image', 'video', 'divider', 'page_break', 
+                                          'section_header', 'content_image', 'content_video', 'content_html'];
+                    
+                    if (question.type && !nonInputTypes.includes(question.type)) {
+                        fields.push({
+                            id: question.id,
+                            label: question.label || `Question ${question.id}`,
+                            type: question.type
+                        });
+                    }
+                }
+            }
+            
+            return fields;
+        },
+        
+        /**
          * Get available merge tags for email templates.
          * @return {Array} List of merge tag objects
          */
@@ -8112,16 +9073,13 @@ function formBuilder(formId) {
                 { tag: '{admin_link}', label: 'Admin Link to Response' },
             ];
             
-            // Add field-specific merge tags
-            for (const section of this.form.sections) {
-                for (const question of section.questions) {
-                    if (question.type && !question.type.startsWith('content_') && question.type !== 'section_header') {
-                        tags.push({
-                            tag: `{field:${question.id}}`,
-                            label: question.label || `Question ${question.id}`
-                        });
-                    }
-                }
+            // Add field-specific merge tags (using ordered fields)
+            const orderedFields = this.getOrderedFieldsForConditions();
+            for (const field of orderedFields) {
+                tags.push({
+                    tag: `{field:${field.id}}`,
+                    label: field.label
+                });
             }
             
             return tags;
@@ -8132,12 +9090,57 @@ function formBuilder(formId) {
          * @param {string} fieldName - Name of the field to insert into
          * @param {string} tag - Merge tag to insert
          */
-        insertMergeTag(fieldName, tag) {
+        insertNotificationMergeTag(fieldName, tag) {
             if (!this.editingNotification) return;
             
             // Get current value and append tag
             const currentValue = this.editingNotification[fieldName] || '';
             this.editingNotification[fieldName] = currentValue + tag;
+        },
+        
+        /**
+         * Insert a conditional block into the notification message.
+         * Uses the conditionalBlockBuilder state to construct the block.
+         */
+        insertConditionalBlock() {
+            if (!this.editingNotification || !this.conditionalBlockBuilder.fieldId) return;
+            
+            const { fieldId, operator, value, includeElse } = this.conditionalBlockBuilder;
+            
+            // Find the field label for the comment
+            const orderedFields = this.getOrderedFieldsForConditions();
+            const field = orderedFields.find(f => f.id == fieldId);
+            const fieldLabel = field ? field.label : `Field ${fieldId}`;
+            
+            // Build the conditional block syntax with helpful comment
+            let block = `[if field:${fieldId} ${operator}`;
+            
+            // Add value for operators that need it
+            if (operator !== 'is_empty' && operator !== 'is_not_empty') {
+                block += ` "${value}"`;
+            }
+            
+            block += `] <!-- ${fieldLabel} -->\n    Content when condition is true\n`;
+            
+            if (includeElse) {
+                block += `[else]\n    Content when condition is false\n`;
+            }
+            
+            block += `[/if]`;
+            
+            // Insert into message
+            const currentMessage = this.editingNotification.message || '';
+            this.editingNotification.message = currentMessage + '\n\n' + block;
+            
+            // Reset builder
+            this.conditionalBlockBuilder = {
+                fieldId: '',
+                operator: 'is',
+                value: '',
+                includeElse: false
+            };
+            
+            showToast('Conditional block inserted', 'success');
         },
         
         /**

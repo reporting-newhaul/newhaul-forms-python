@@ -1,8 +1,13 @@
 <!-- =============================================================================
      Form Builder - Datasources Management
      Created: 2025-12-23
-     Updated: 2026-01-08
+     Updated: 2026-01-09
      Changes:
+     - Added "Return all columns" checkbox for multi-column datasources (2026-01-09)
+       * Checkbox appears in Database Configuration section
+       * When enabled, datasource returns all columns in 'data' object
+       * Allows multiple text fields to use different columns from same result
+       * Includes help text explaining the feature
      - Added comprehensive validation to Test Datasource functionality (2026-01-08)
        * Shows detailed error alerts for missing 'value'/'label' fields
        * Displays warnings for empty values
@@ -304,6 +309,18 @@
                                 <input type="text" x-model="formData.where_clause"
                                        class="w-full px-3 py-2 font-mono text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500"
                                        placeholder="active = 1 AND deleted_at IS NULL">
+                            </div>
+                            
+                            <div>
+                                <label class="flex items-center gap-2">
+                                    <input type="checkbox" x-model="formData.return_all_columns"
+                                           class="w-4 h-4 text-primary-600 border-gray-300 rounded focus:ring-2 focus:ring-primary-500">
+                                    <span class="text-sm font-medium text-gray-700">Return all columns</span>
+                                </label>
+                                <p class="text-xs text-gray-500 mt-1 ml-6">
+                                    Enable to populate multiple text fields from different columns of the same result. 
+                                    Useful for employee records, customer details, etc.
+                                </p>
                             </div>
                         </div>
                         
@@ -652,6 +669,7 @@ function datasourcesManager() {
             parent_column: '',
             order_column: '',
             where_clause: '',
+            return_all_columns: false,
             api_url: '',
             api_method: 'GET',
             auth_type: 'none',
@@ -694,6 +712,7 @@ function datasourcesManager() {
                 parent_column: '',
                 order_column: '',
                 where_clause: '',
+                return_all_columns: false,
                 api_url: '',
                 api_method: 'GET',
                 auth_type: 'none',
@@ -817,6 +836,7 @@ function datasourcesManager() {
                     parent_column: '', // Set after columns load
                     order_column: '', // Set after columns load
                     where_clause: fullDs.where_clause || '',
+                    return_all_columns: fullDs.return_all_columns || false,
                     api_url: fullDs.api_url || '',
                     api_method: fullDs.api_method || 'GET',
                     auth_type: fullDs.auth_type || 'none',

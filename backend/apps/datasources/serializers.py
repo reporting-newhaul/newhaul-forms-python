@@ -34,6 +34,7 @@ class DataSourceListSerializer(serializers.ModelSerializer):
             'type', 'type_display',
             'connection_name', 'db_table',
             'has_parent_column',  # For cascading dropdown support
+            'return_all_columns',  # For multi-field population
             'is_active', 'preview_count',
             'created_at'
         ]
@@ -66,6 +67,7 @@ class DataSourceSerializer(serializers.ModelSerializer):
             'connection_name', 'db_table',
             'value_column', 'label_column',
             'parent_column', 'has_parent_column',
+            'return_all_columns',  # For multi-field population
             # API fields (no auth secrets)
             'api_url', 'api_method', 'auth_type', 'auth_type_display',
             'response_path', 'value_path', 'label_path',
@@ -96,6 +98,7 @@ class DataSourceOptionSerializer(serializers.Serializer):
     
     value = serializers.CharField()
     label = serializers.CharField()
+    data = serializers.DictField(required=False)  # All columns when return_all_columns=True
 
 
 class DataSourceTestSerializer(serializers.Serializer):

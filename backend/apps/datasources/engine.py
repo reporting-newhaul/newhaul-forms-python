@@ -191,10 +191,17 @@ class DataSourceEngine:
             if label is None and idx < 3:
                 logger.warning(f"DataSource [{self.datasource.id}] Row {idx}: 'label' is None. Row: {row}")
             
-            options.append({
+            option = {
                 'value': str(value) if value is not None else '',
                 'label': str(label) if label is not None else ''
-            })
+            }
+            
+            # Include all columns if return_all_columns is enabled
+            if self.datasource.return_all_columns:
+                # Convert all row values to strings for JSON serialization
+                option['data'] = {k: str(v) if v is not None else '' for k, v in row.items()}
+            
+            options.append(option)
         
         logger.info(f"DataSource [{self.datasource.id}] Returning {len(options)} options")
         if options:
@@ -220,7 +227,12 @@ class DataSourceEngine:
             raise ValueError("Value and label columns are required")
         
         # Build SELECT
-        query = f"SELECT `{value_col}` as value, `{label_col}` as label FROM `{table}`"
+        if self.datasource.return_all_columns:
+            # Return all columns, but ensure value and label are properly aliased
+            query = f"SELECT *, `{value_col}` as value, `{label_col}` as label FROM `{table}`"
+        else:
+            # Only return value and label
+            query = f"SELECT `{value_col}` as value, `{label_col}` as label FROM `{table}`"
         params = []
         
         # Build WHERE clause

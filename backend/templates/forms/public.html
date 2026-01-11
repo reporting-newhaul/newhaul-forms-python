@@ -1,7 +1,91 @@
 <!-- =============================================================================
      Form Builder - Public Form Page
-     Updated: 2026-01-08
+     Updated: 2026-01-11
      Changes:
+     - Added comprehensive timing logs for submission performance debugging (2026-01-11)
+       * Frontend logs: validation, answer processing, metadata building, API calls, file uploads, finalization
+       * Console shows detailed timing breakdown with emojis for easy scanning
+       * Tracks total submission time from start to finish
+     - Added automatic scroll-to-first-error on validation failure (2026-01-11)
+       * Traditional mode now scrolls to first validation error when submit fails
+       * Hybrid mode with traditional sections also scrolls to first error
+       * Enhanced validateAllQuestions() to track first error question ID
+       * Enhanced validateSectionQuestions() to track first error in section
+       * Added scrollToFirstError() helper function with smooth scroll and focus
+       * Error message pulses briefly (2s) to draw attention
+       * Focuses first input field for immediate correction
+       * Improves UX for long forms where errors may be off-screen
+       * Works for both submit button and next section navigation
+       * Fixed hybrid mode traditional sections to use isQuestionRequired() for logic-based required indicators
+     - Implemented dynamic population from URL parameters (2026-01-10)
+       * Added processDynamicPopulation() function that reads URL query parameters
+       * Matches parameter names to fields with allow_dynamic_population enabled
+       * Supports all field types: text, number, email, phone, date, time, choice fields, etc.
+       * For checkboxes: supports comma-separated values (e.g., ?colors=red,blue,green)
+       * For choice fields: only selects values that exist in the options
+       * For number/slider: validates values are within min/max range
+       * URL-decodes values automatically (handles special characters)
+       * TIMING FIX: Moved loadDynamicDropdownOptions() BEFORE processDynamicPopulation()
+         so dynamic dropdowns have their options loaded when population runs
+       * CASCADING FIX: Added loadCascadingDropdowns() method called AFTER dynamic population
+         to load options for cascading dropdowns and auto-fill fields when parent values are set
+       * Added Alpine watcher on answers[id] for dynamic dropdowns to update Choices.js
+         when value changes (e.g., from dynamic population or default values)
+       * Runs BEFORE processDefaultValues() so dynamic population takes precedence
+       * Added focused debugging for dynamic population, Choices.js, and cascading
+       * Example: ?campaign_id=8237123 populates field with parameter name "campaign_id"
+     - Expanded readonly field support to multiple question types (2026-01-10)
+       * Readonly toggle now available for: text_short, text_long, email, phone, number, date, time
+       * Added readonly attribute and styling (gray background, cursor-not-allowed) to all supported types
+       * Updated readonly indicator labels to show for all supported field types
+       * Implemented in both traditional and conversational rendering modes
+     - Fixed merge tags not being processed in default values (2026-01-10)
+       * Root cause: Two functions named processMergeTags() - second one was overwriting the first
+       * Renamed to processDefaultValueMergeTags() for default values (builder-side consistency)
+       * Renamed to processConfirmationMergeTags() for confirmation messages
+       * Now {today}, {user:*}, {form:*} tags correctly process in default values
+       * Added comprehensive debug logging for default value processing
+     - Fixed default values not displaying in form fields (2026-01-10)
+       * Removed conflicting :value bindings from input fields (they conflict with x-model in Alpine.js)
+       * Now x-model correctly displays processed default values in text/email/phone/number fields
+     - Added default value support with merge tags (2026-01-09)
+       * Questions can have default_value in config with static text or merge tags
+       * Supported merge tags: {today}, {date:Y-m-d}, {time}, {user:email}, {user:name}, 
+         {user:first_name}, {user:last_name}, {form:title}, {form:id}
+       * processDefaultValues() populates answers on form load
+       * processDefaultValueMergeTags() replaces merge tags with actual values
+       * Choice fields (radio/checkbox/dropdown) auto-select if value matches option
+       * Slider validates value is within min/max range
+       * User data exposed via window.__USER_DATA__ for authenticated users
+     - Styled readonly text fields to be visually distinct (2026-01-09)
+       * Readonly fields now have gray background (bg-gray-50)
+       * Text color is slightly muted (text-gray-600)
+       * Cursor changes to not-allowed to indicate non-editable state
+       * Added "(readonly)" label indicator in all 4 rendering contexts:
+         - Traditional mode (line ~432)
+         - Conversational mode (line ~520)
+         - Hybrid traditional sections (line ~647)
+         - Hybrid conversational sections (line ~721)
+     - Added multi-column datasource support for text fields (2026-01-09)
+       * autoFillTextField() now checks for question.config.datasource_column
+       * Uses specific column from result.data object when configured
+       * Falls back to result.value if no column specified (backward compatible)
+     - Simplified cascading text field behavior (2026-01-09)
+       * Removed value selection modal (not needed for cascading use case)
+       * Auto-fills text fields with first result from datasource
+       * For cascading fields (filtered by parent), typically returns exactly 1 result
+     - Fixed naming conflict in value selection modal (2026-01-09)
+       * Renamed boolean property from showValueSelectionModal to valueSelectionModalVisible
+       * Kept method name as showValueSelectionModal to avoid Alpine.js confusion
+       * Prevents modal from showing on page load and fixes "Cannot read properties of undefined" error
+     - Implemented cascading datasource support for text_short fields (2026-01-09)
+       * Text fields can now have datasource + parent question configured
+       * Auto-fills when parent changes (single value) or shows selection modal (multiple values)
+       * Added readonly attribute support for text_short fields
+       * handleCascadingDropdownChange() now handles both dropdowns and text fields
+       * Added autoFillTextField() method for text field auto-population
+       * Added value selection modal for when datasource returns multiple results
+       * User selects from radio list when multiple values found
      - Added comprehensive debugging for dynamic dropdowns (2026-01-08)
        * Console logs track: datasource_id detection, API calls, response data, option loading
        * Helps diagnose why dropdowns aren't populating with data
@@ -182,6 +266,9 @@
     <!-- Flatpickr for date restrictions -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+    <!-- Choices.js for searchable dropdowns -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/choices.js/public/assets/styles/choices.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/choices.js/public/assets/scripts/choices.min.js"></script>
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -190,6 +277,65 @@
         /* Signature canvas must be interactive - removed html/body pointer-events manipulation */
         
         [x-cloak] { display: none !important; }
+        
+        /* Choices.js custom styling to match form theme */
+        .choices {
+            margin-bottom: 0;
+        }
+        .choices__inner {
+            background-color: white;
+            border: 1px solid #d1d5db;
+            border-radius: 0.5rem;
+            min-height: 2.5rem;
+            padding: 0.375rem 0.75rem;
+            font-size: 1rem;
+            line-height: 1.5;
+        }
+        .choices__inner:focus,
+        .choices.is-focused .choices__inner {
+            border-color: var(--primary-color, #3b82f6);
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+        }
+        .choices__list--single {
+            padding: 0;
+        }
+        .choices__item--selectable {
+            padding-right: 0;
+        }
+        .choices[data-type*=select-one] .choices__input {
+            padding: 0;
+            margin-bottom: 0;
+        }
+        .choices__list--dropdown {
+            border: 1px solid #d1d5db;
+            border-radius: 0.5rem;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            margin-top: 2px;
+        }
+        .choices__list--dropdown .choices__input,
+        .choices__input--cloned {
+            padding: 0.875rem 0.75rem 0.875rem 1rem;
+            margin-bottom: 0.5rem;
+            font-size: 1rem;
+            background-color: #f9fafb;
+            border: 1px solid #e5e7eb;
+            border-radius: 0.375rem;
+            min-height: 2.5rem;
+        }
+        .choices__list--dropdown .choices__input:focus,
+        .choices__input--cloned:focus {
+            border-color: var(--primary-color, #3b82f6);
+            outline: none;
+        }
+        .choices__list--dropdown .choices__item--selectable {
+            padding: 0.5rem 0.75rem;
+        }
+        .choices__list--dropdown .choices__item--selectable.is-highlighted {
+            background-color: var(--primary-color, #3b82f6);
+        }
+        .choices__input {
+            background-color: transparent;
+        }
         
         /* Conversational mode animations */
         .question-enter { animation: slideUp 0.4s ease-out; }
@@ -250,6 +396,23 @@
         .flatpickr-current-month .numInputWrapper span:hover { background: rgba(255, 255, 255, 0.1); }
         .flatpickr-current-month input.cur-year { color: white; }
     </style>
+    
+    <!-- User data for merge tags -->
+    <script>
+        window.__USER_DATA__ = {
+            {% if user.is_authenticated %}
+            email: "{{ user.email|escapejs }}",
+            first_name: "{{ user.first_name|escapejs }}",
+            last_name: "{{ user.last_name|escapejs }}",
+            name: "{{ user.get_full_name|escapejs }}"
+            {% else %}
+            email: "",
+            first_name: "",
+            last_name: "",
+            name: ""
+            {% endif %}
+        };
+    </script>
 </head>
 <body class="h-full" 
       x-data="publicForm({{ form_id }}, '{{ form.mode }}', '{{ form.slug }}')" 
@@ -396,7 +559,7 @@
                             </template>
                             
                             <!-- Questions (Grid Layout) -->
-                            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
                             <template x-for="(question, qIndex) in section.questions" :key="question.id">
                                     <div :class="(question.config?.columns === 2) ? 'col-span-1' : 'col-span-1 md:col-span-2'" 
                                          class="question-item"
@@ -408,6 +571,7 @@
                                     <label :for="`q_${question.id}`" class="block text-sm font-medium mb-2" :style="`color: ${theme.textColor}`">
                                         <span x-text="question.label"></span>
                                         <span x-show="isQuestionRequired(question)" class="text-red-500 ml-1">*</span>
+                                        <span x-show="['text_short', 'text_long', 'email', 'phone', 'number', 'date', 'time'].includes(question.type) && question.config?.readonly" class="text-xs text-gray-500 font-normal ml-1">(readonly)</span>
                                     </label>
                                     <p x-show="question.description" class="text-sm opacity-60 mb-2" :style="`color: ${theme.textColor}`" x-text="question.description"></p>
                                             </div>
@@ -496,6 +660,7 @@
                         <h2 class="text-2xl font-bold mb-2" :style="`color: ${theme.textColor}`">
                             <span x-text="currentQuestion.label"></span>
                             <span x-show="currentQuestion.required" class="text-red-500">*</span>
+                            <span x-show="currentQuestion.type === 'text_short' && currentQuestion.config?.readonly" class="text-sm text-gray-500 font-normal ml-1">(readonly)</span>
                         </h2>
                         
                         <p x-show="currentQuestion.description" class="opacity-60 mb-6" :style="`color: ${theme.textColor}`" x-text="currentQuestion.description"></p>
@@ -621,7 +786,8 @@
                                                     <div>
                                             <label class="block text-sm font-medium mb-2" :style="`color: ${theme.textColor}`">
                                                 <span x-text="question.label"></span>
-                                                <span x-show="question.required" class="text-red-500 ml-1">*</span>
+                                                <span x-show="isQuestionRequired(question)" class="text-red-500 ml-1">*</span>
+                                                <span x-show="['text_short', 'text_long', 'email', 'phone', 'number', 'date', 'time'].includes(question.type) && question.config?.readonly" class="text-xs text-gray-500 font-normal ml-1">(readonly)</span>
                                             </label>
                                             <p x-show="question.description" class="text-sm opacity-60 mb-2" :style="`color: ${theme.textColor}`" x-text="question.description"></p>
                                                     </div>
@@ -695,6 +861,7 @@
                                         <h2 class="text-2xl font-bold mb-2" :style="`color: ${theme.textColor}`">
                                             <span x-text="currentSectionQuestion.label"></span>
                                             <span x-show="isQuestionRequired(currentSectionQuestion)" class="text-red-500">*</span>
+                                            <span x-show="currentSectionQuestion.type === 'text_short' && currentSectionQuestion.config?.readonly" class="text-sm text-gray-500 font-normal ml-1">(readonly)</span>
                                         </h2>
                                         
                                         <p x-show="currentSectionQuestion.description" class="opacity-60 mb-6" :style="`color: ${theme.textColor}`" x-text="currentSectionQuestion.description"></p>
@@ -810,6 +977,7 @@ function publicForm(formId, mode, formSlug) {
         savingDraft: false,
         draftSaveMessage: '',
         fileReselectionNeeded: {},  // Track file questions that need re-selection after loading draft
+        
         fileUploadConfig: {},  // Store file upload config (maxSize, allowedTypes) per question ID
         
         // Conversational mode
@@ -892,8 +1060,6 @@ function publicForm(formId, mode, formSlug) {
                         }
                     });
                     
-                    console.log('✅ [Init] Flattened questions:', this.allQuestions.length);
-                    
                     // Initialize answers for checkbox questions
                     this.allQuestions.forEach(q => {
                         if (q.type === 'checkbox') {
@@ -901,8 +1067,18 @@ function publicForm(formId, mode, formSlug) {
                         }
                     });
                     
-                    // Load dynamic dropdown options from datasources
+                    // Load dynamic dropdown options from datasources FIRST
+                    // (so dynamic population can match against loaded options)
                     await this.loadDynamicDropdownOptions();
+                    
+                    // Process dynamic population from URL parameters (takes precedence over defaults)
+                    this.processDynamicPopulation();
+                    
+                    // Process default values with merge tags
+                    this.processDefaultValues();
+                    
+                    // After dynamic population/defaults, check for cascading dropdowns that now have parent values
+                    await this.loadCascadingDropdowns();
                     
                     // Initial logic evaluation
                     this.evaluateLogic();
@@ -1127,6 +1303,15 @@ function publicForm(formId, mode, formSlug) {
                     this.currentSectionIndex++;
                     // Find first visible question in new section
                     this.moveToFirstVisibleQuestion();
+                }
+            } else {
+                // Scroll to first error in traditional mode OR hybrid mode with traditional section
+                const currentSection = this.form.sections[this.currentSectionIndex];
+                const isTraditionalDisplay = this.mode === 'traditional' || 
+                                            (this.mode === 'hybrid' && currentSection?.mode === 'traditional');
+                
+                if (isTraditionalDisplay && this._firstErrorQuestionId) {
+                    this.scrollToFirstError(this._firstErrorQuestionId);
                 }
             }
         },
@@ -1399,25 +1584,67 @@ function publicForm(formId, mode, formSlug) {
         validateSectionQuestions() {
             const section = this.form.sections[this.currentSectionIndex];
             let valid = true;
+            let firstErrorQuestionId = null;
+            
             section.questions.forEach(q => {
-                if (!this.validateQuestion(q)) valid = false;
+                if (!this.validateQuestion(q)) {
+                    valid = false;
+                    // Track first error for scroll/focus
+                    if (!firstErrorQuestionId) {
+                        firstErrorQuestionId = q.id;
+                    }
+                }
             });
+            
+            // Store first error for scrolling (if any)
+            this._firstErrorQuestionId = firstErrorQuestionId;
+            
             return valid;
         },
         
         validateAllQuestions() {
             let valid = true;
+            let firstErrorQuestionId = null;
+            
             this.allQuestions.forEach(q => {
-                if (!this.validateQuestion(q)) valid = false;
+                if (!this.validateQuestion(q)) {
+                    valid = false;
+                    // Track first error for scroll/focus
+                    if (!firstErrorQuestionId) {
+                        firstErrorQuestionId = q.id;
+                    }
+                }
             });
+            
+            // Store first error for scrolling (if any)
+            this._firstErrorQuestionId = firstErrorQuestionId;
+            
             return valid;
         },
         
         // Submit
         async submitForm() {
+            console.log('🚀 [SUBMIT] Starting form submission...');
+            const startTime = performance.now();
+            
+            console.time('⏱️ [SUBMIT] Total submission time');
+            console.time('⏱️ [SUBMIT] Validation');
+            
             if (!this.validateAllQuestions()) {
+                console.timeEnd('⏱️ [SUBMIT] Validation');
+                console.log('❌ [SUBMIT] Validation failed');
+                // Scroll to first error in traditional mode OR hybrid mode with traditional section
+                const currentSection = this.form?.sections?.[this.currentSectionIndex];
+                const isTraditionalDisplay = this.mode === 'traditional' || 
+                                            (this.mode === 'hybrid' && currentSection?.mode === 'traditional');
+                
+                if (isTraditionalDisplay && this._firstErrorQuestionId) {
+                    this.scrollToFirstError(this._firstErrorQuestionId);
+                }
                 return;
             }
+            console.timeEnd('⏱️ [SUBMIT] Validation');
+            console.log('✅ [SUBMIT] Validation passed');
             
             // Check if any file questions need re-selection (from loaded draft)
             const filesNeedingReselection = Object.keys(this.fileReselectionNeeded || {});
@@ -1437,6 +1664,7 @@ function publicForm(formId, mode, formSlug) {
             this.submitting = true;
             
             try {
+                console.time('⏱️ [SUBMIT] Process answers');
                 // Separate file uploads from regular answers
                 const pendingFiles = [];  // {questionId, file, isMultiple}
                 const processedAnswers = {};
@@ -1458,9 +1686,28 @@ function publicForm(formId, mode, formSlug) {
                         // Skip file questions in initial submit
                         continue;
                     }
-                    // Not a file, keep as-is
+                    // Not a file
                     else {
-                        processedAnswers[questionId] = answerValue;
+                        // Check if this is an "Other" text field (skip those, they're merged below)
+                        if (questionId.endsWith('_other_text')) {
+                            continue;
+                        }
+                        
+                        // Handle "Other" option - merge with the custom text
+                        if (answerValue === '__other__') {
+                            // Radio button - replace with custom text
+                            const otherText = this.answers[questionId + '_other_text'];
+                            processedAnswers[questionId] = otherText ? 'Other: ' + otherText : 'Other';
+                        } else if (Array.isArray(answerValue) && answerValue.includes('__other__')) {
+                            // Checkbox - replace __other__ in array with custom text
+                            const otherText = this.answers[questionId + '_other_text'];
+                            processedAnswers[questionId] = answerValue.map(val => 
+                                val === '__other__' ? (otherText ? 'Other: ' + otherText : 'Other') : val
+                            );
+                        } else {
+                            // Regular answer, keep as-is
+                            processedAnswers[questionId] = answerValue;
+                        }
                     }
                 }
                 
@@ -1531,8 +1778,11 @@ function publicForm(formId, mode, formSlug) {
                         answersArray.push(answer);
                     }
                 }
+                console.timeEnd('⏱️ [SUBMIT] Process answers');
+                console.log(`📊 [SUBMIT] Processed ${answersArray.length} answers, ${pendingFiles.length} file(s) to upload`);
                 
                 // Build metadata with timing information
+                console.time('⏱️ [SUBMIT] Build metadata');
                 const submittedAt = new Date();
                 const durationMs = Date.now() - this.formStartTimestamp;
                 const durationSeconds = Math.round(durationMs / 1000);
@@ -1560,8 +1810,11 @@ function publicForm(formId, mode, formSlug) {
                 if (this.form?.track_question_timing && Object.keys(this.questionTimings).length > 0) {
                     metadata.question_timings = this.questionTimings;
                 }
+                console.timeEnd('⏱️ [SUBMIT] Build metadata');
                 
                 // Step 1: Submit form to create response and get response_id
+                console.time('⏱️ [SUBMIT] API call to /submit/');
+                const submitStart = performance.now();
                 const response = await fetch(`/api/forms/${this.formSlug}/submit/`, {
                     method: 'POST',
                     headers: {
@@ -1573,8 +1826,12 @@ function publicForm(formId, mode, formSlug) {
                 });
                 
                 const data = await response.json();
+                const submitEnd = performance.now();
+                console.timeEnd('⏱️ [SUBMIT] API call to /submit/');
+                console.log(`⚡ [SUBMIT] Backend response time: ${(submitEnd - submitStart).toFixed(2)}ms`);
                 
                 if (!data.success) {
+                    console.error('❌ [SUBMIT] Backend returned error:', data);
                     if (data.errors) {
                         this.errors = data.errors;
                     }
@@ -1583,35 +1840,51 @@ function publicForm(formId, mode, formSlug) {
                 }
                 
                 const responseId = data.data.response_id;
+                console.log(`✅ [SUBMIT] Response created with ID: ${responseId}`);
                 
                 // Step 2: Upload files with response_id (stored in responses/{form_id}/{response_id}/)
                 if (pendingFiles.length > 0) {
-                    console.log(`Uploading ${pendingFiles.length} file(s) for response ${responseId}...`);
-                    
+                    console.time('⏱️ [SUBMIT] File uploads');
                     for (const { questionId, file } of pendingFiles) {
+                        console.log(`📤 [SUBMIT] Uploading file: ${file.name} for question ${questionId}`);
+                        const uploadStart = performance.now();
                         const uploadResult = await this.uploadFile(file, questionId, responseId);
+                        const uploadEnd = performance.now();
                         if (!uploadResult) {
-                            console.warn(`Failed to upload file for question ${questionId}`);
+                            console.warn(`❌ Failed to upload file for question ${questionId}`);
+                        } else {
+                            console.log(`✅ File uploaded in ${(uploadEnd - uploadStart).toFixed(2)}ms`);
                         }
                     }
+                    console.timeEnd('⏱️ [SUBMIT] File uploads');
                     
                     // Step 3: Finalize submission to trigger notifications (after all files uploaded)
+                    console.time('⏱️ [SUBMIT] Finalize (notifications/webhooks)');
                     await this.finalizeSubmission(responseId);
+                    console.timeEnd('⏱️ [SUBMIT] Finalize (notifications/webhooks)');
                 } else if (data.data.needs_finalize) {
                     // Form has file upload questions but user didn't upload - still finalize
+                    console.time('⏱️ [SUBMIT] Finalize (notifications/webhooks)');
                     await this.finalizeSubmission(responseId);
+                    console.timeEnd('⏱️ [SUBMIT] Finalize (notifications/webhooks)');
                 }
                 
                 // Process confirmations
+                console.time('⏱️ [SUBMIT] Process confirmation');
                 this.processConfirmation();
+                console.timeEnd('⏱️ [SUBMIT] Process confirmation');
                 
                 // Success!
+                const totalTime = performance.now() - startTime;
+                console.timeEnd('⏱️ [SUBMIT] Total submission time');
+                console.log(`🎉 [SUBMIT] Form submitted successfully in ${totalTime.toFixed(2)}ms (${(totalTime/1000).toFixed(2)}s)`);
+                
                 this.submitted = true;
                 // Clear draft on successful submission
                 this.clearDraft();
                 
             } catch (error) {
-                console.error('Submit error:', error);
+                console.error('❌ [SUBMIT] Submit error:', error);
                 alert('Failed to submit form. Please try again.');
             } finally {
                 this.submitting = false;
@@ -1693,7 +1966,6 @@ function publicForm(formId, mode, formSlug) {
                 const data = await response.json();
                 
                 if (data.success) {
-                    console.log('Submission finalized, notifications triggered');
                     return true;
                 } else {
                     console.warn('Failed to finalize submission:', data.message);
@@ -1706,6 +1978,228 @@ function publicForm(formId, mode, formSlug) {
         },
         
         // ==========================================
+        // Dynamic Population & Default Value Methods
+        // ==========================================
+        
+        /**
+         * Process dynamic population from URL query parameters.
+         * Populates fields based on allow_dynamic_population setting.
+         * This runs BEFORE processDefaultValues() so URL params take precedence.
+         */
+        processDynamicPopulation() {
+            console.log('🔧 [Dynamic Population] START - URL:', window.location.search);
+            
+            // Get URL query parameters
+            const urlParams = new URLSearchParams(window.location.search);
+            console.log('🔧 [Dynamic Population] URL params:', Object.fromEntries(urlParams));
+            
+            // Process each question that has dynamic population enabled
+            this.allQuestions.forEach(q => {
+                // Skip if not enabled for dynamic population
+                if (!q.config?.allow_dynamic_population || !q.config?.dynamic_population_parameter) {
+                    return;
+                }
+                
+                console.log(`🔧 [Dynamic Population] Q${q.id} (${q.type}) - parameter: "${q.config.dynamic_population_parameter}"`);
+                
+                // Get the parameter value from URL
+                const paramName = q.config.dynamic_population_parameter;
+                const paramValue = urlParams.get(paramName);
+                
+                console.log(`🔧 [Dynamic Population] Q${q.id} - URL value for "${paramName}":`, paramValue);
+                
+                // Skip if parameter not in URL
+                if (paramValue === null || paramValue === '') {
+                    console.log(`🔧 [Dynamic Population] Q${q.id} - SKIP (no value in URL)`);
+                    return;
+                }
+                
+                // Decode the value (handles URL encoding)
+                const decodedValue = decodeURIComponent(paramValue);
+                console.log(`🔧 [Dynamic Population] Q${q.id} - decoded value:`, decodedValue);
+                
+                // Set answer based on question type
+                if (q.type === 'checkbox') {
+                    // For checkboxes, handle comma-separated values and only select if option exists
+                    const values = decodedValue.split(',').map(v => v.trim());
+                    const validValues = values.filter(v => 
+                        q.options && q.options.find(opt => opt.value === v)
+                    );
+                    if (validValues.length > 0) {
+                        this.answers[q.id] = validValues;
+                        console.log(`✅ [Dynamic Population] Q${q.id} checkbox SET to:`, validValues);
+                    } else {
+                        console.log(`❌ [Dynamic Population] Q${q.id} checkbox - no valid options found`);
+                    }
+                } else if (['radio', 'dropdown', 'dropdown_dynamic'].includes(q.type)) {
+                    // For choice fields, only set if value matches an option
+                    console.log(`🔧 [Dynamic Population] Q${q.id} choice field - checking options:`, q.options?.map(o => o.value));
+                    const matchingOption = q.options && q.options.find(opt => opt.value === decodedValue);
+                    console.log(`🔧 [Dynamic Population] Q${q.id} - matching option:`, matchingOption);
+                    if (matchingOption) {
+                        this.answers[q.id] = decodedValue;
+                        console.log(`✅ [Dynamic Population] Q${q.id} choice field SET to:`, decodedValue);
+                    } else {
+                        console.log(`❌ [Dynamic Population] Q${q.id} choice field - value "${decodedValue}" not found in options`);
+                    }
+                } else if (q.type === 'slider') {
+                    // For sliders, ensure value is within min/max range
+                    const numValue = parseFloat(decodedValue);
+                    if (!isNaN(numValue)) {
+                        const min = q.config?.min || 0;
+                        const max = q.config?.max || 100;
+                        if (numValue >= min && numValue <= max) {
+                            this.answers[q.id] = numValue;
+                        }
+                    }
+                } else if (q.type === 'number') {
+                    // For number fields, convert to number
+                    const numValue = parseFloat(decodedValue);
+                    if (!isNaN(numValue)) {
+                        this.answers[q.id] = numValue;
+                    }
+                } else {
+                    // For all other types (text_short, text_long, email, phone, date, time, url)
+                    this.answers[q.id] = decodedValue;
+                    console.log(`✅ [Dynamic Population] Q${q.id} ${q.type} SET to:`, decodedValue);
+                }
+            });
+            
+            console.log('✅ [Dynamic Population] COMPLETE - Final answers:', this.answers);
+        },
+        
+        /**
+         * Process default values for all questions.
+         * Populates answers with default values from question config.
+         * Supports static values and merge tags like {today}, {user:email}, etc.
+         */
+        processDefaultValues() {
+            this.allQuestions.forEach(q => {
+                // Skip if already has an answer (from draft or URL params)
+                if (this.answers[q.id] !== undefined && this.answers[q.id] !== null && this.answers[q.id] !== '') {
+                    return;
+                }
+                
+                // Get default value from config
+                const defaultValue = q.config?.default_value;
+                
+                if (!defaultValue) {
+                    return;
+                }
+                
+                // Process merge tags
+                const processedValue = this.processDefaultValueMergeTags(defaultValue);
+                
+                // Set answer based on question type
+                if (q.type === 'checkbox') {
+                    // For checkboxes, value must match an option value
+                    if (q.options && q.options.find(opt => opt.value === processedValue)) {
+                        this.answers[q.id] = [processedValue];
+                    }
+                } else if (['radio', 'dropdown'].includes(q.type)) {
+                    // For choice fields, only set if value matches an option
+                    if (q.options && q.options.find(opt => opt.value === processedValue)) {
+                        this.answers[q.id] = processedValue;
+                    }
+                } else if (q.type === 'slider') {
+                    // For sliders, ensure value is within min/max range
+                    const numValue = parseFloat(processedValue);
+                    if (!isNaN(numValue)) {
+                        const min = q.config?.min || 0;
+                        const max = q.config?.max || 100;
+                        if (numValue >= min && numValue <= max) {
+                            this.answers[q.id] = numValue;
+                        }
+                    }
+                } else if (q.type === 'number') {
+                    // For number fields, convert to number
+                    const numValue = parseFloat(processedValue);
+                    if (!isNaN(numValue)) {
+                        this.answers[q.id] = numValue;
+                    }
+                } else {
+                    // For all other types (text_short, text_long, email, phone, date, time)
+                    this.answers[q.id] = processedValue;
+                }
+            });
+        },
+        
+        /**
+         * Process merge tags in default values.
+         * Supports: {today}, {date:format}, {time}, {user:field}, {form:field}
+         * 
+         * @param {string} value - String that may contain merge tags
+         * @returns {string} - Processed string with merge tags replaced
+         */
+        processDefaultValueMergeTags(value) {
+            if (!value || typeof value !== 'string') {
+                return value;
+            }
+            
+            let processed = value;
+            
+            // {today} - Current date (YYYY-MM-DD)
+            processed = processed.replace(/\{today\}/g, () => {
+                const now = new Date();
+                return now.toISOString().split('T')[0];
+            });
+            
+            // {date:format} - Custom date format (simplified - only Y-m-d supported)
+            processed = processed.replace(/\{date:([^}]+)\}/g, (match, format) => {
+                const now = new Date();
+                // Simple format support (Gravity Forms uses PHP date format)
+                // Y = 4-digit year, m = 2-digit month, d = 2-digit day
+                let formatted = format;
+                formatted = formatted.replace(/Y/g, now.getFullYear());
+                formatted = formatted.replace(/m/g, String(now.getMonth() + 1).padStart(2, '0'));
+                formatted = formatted.replace(/d/g, String(now.getDate()).padStart(2, '0'));
+                return formatted;
+            });
+            
+            // {time} - Current time (HH:MM)
+            processed = processed.replace(/\{time\}/g, () => {
+                const now = new Date();
+                return now.toTimeString().split(' ')[0].substring(0, 5); // HH:MM
+            });
+            
+            // {user:field} - User information (if logged in)
+            processed = processed.replace(/\{user:([^}]+)\}/g, (match, field) => {
+                // User data should be available if authenticated
+                // For now, return empty string if no user data
+                // In a real implementation, you'd get this from Django context
+                const userData = window.__USER_DATA__ || {};
+                
+                switch(field) {
+                    case 'email':
+                        return userData.email || '';
+                    case 'name':
+                        return userData.name || (userData.first_name && userData.last_name ? 
+                            `${userData.first_name} ${userData.last_name}` : '');
+                    case 'first_name':
+                        return userData.first_name || '';
+                    case 'last_name':
+                        return userData.last_name || '';
+                    default:
+                        return '';
+                }
+            });
+            
+            // {form:field} - Form information
+            processed = processed.replace(/\{form:([^}]+)\}/g, (match, field) => {
+                switch(field) {
+                    case 'title':
+                        return this.form?.title || '';
+                    case 'id':
+                        return this.formId || '';
+                    default:
+                        return '';
+                }
+            });
+            
+            return processed;
+        },
+        
+        // ==========================================
         // Draft Management Methods
         // ==========================================
         
@@ -1715,29 +2209,15 @@ function publicForm(formId, mode, formSlug) {
          * load simultaneously.
          */
         async loadDynamicDropdownOptions() {
-            console.log('🔄 [Dynamic Dropdown] Loading dynamic dropdown options...');
-            console.log('🔄 [Dynamic Dropdown] Total questions:', this.allQuestions.length);
-            
             const dynamicQuestions = this.allQuestions.filter(q => q.type === 'dropdown_dynamic');
-            console.log('🔄 [Dynamic Dropdown] Found dynamic questions:', dynamicQuestions.length, dynamicQuestions.map(q => ({
-                id: q.id,
-                label: q.label,
-                datasource_id: q.config?.datasource_id,
-                parent_question_id: q.config?.parent_question_id
-            })));
             
             // Separate into root (no parent) and cascading (has parent)
             const rootQuestions = dynamicQuestions.filter(q => !q.config?.parent_question_id);
             const cascadingQuestions = dynamicQuestions.filter(q => q.config?.parent_question_id);
             
-            console.log('🔄 [Dynamic Dropdown] Root questions:', rootQuestions.length);
-            console.log('🔄 [Dynamic Dropdown] Cascading questions:', cascadingQuestions.length);
-            
             // Load all root dropdowns in parallel
             if (rootQuestions.length > 0) {
-                console.log('🔄 [Dynamic Dropdown] Loading root dropdowns in parallel...');
                 await Promise.all(rootQuestions.map(q => this.loadSingleDynamicDropdown(q)));
-                console.log('✅ [Dynamic Dropdown] Root dropdowns loaded');
             }
             
             // For cascading dropdowns, check if parent already has a value (e.g., from draft)
@@ -1748,8 +2228,6 @@ function publicForm(formId, mode, formSlug) {
                     ?? this.answers[String(parentId)] 
                     ?? this.answers[Number(parentId)];
                 
-                console.log(`🔗 [Dynamic Dropdown] Cascading Q${q.id} - parent: ${parentId}, value: ${parentValue}`);
-                
                 if (parentValue) {
                     await this.loadSingleDynamicDropdown(q);
                 }
@@ -1757,20 +2235,64 @@ function publicForm(formId, mode, formSlug) {
         },
         
         /**
+         * Load cascading dropdowns and auto-fill text fields that have parent values set.
+         * Called after dynamic population or default values are applied.
+         */
+        async loadCascadingDropdowns() {
+            console.log('🔗 [Cascading] Checking for cascading fields with parent values...');
+            
+            // Find cascading dropdowns
+            const dynamicDropdowns = this.allQuestions.filter(q => q.type === 'dropdown_dynamic' && q.config?.parent_question_id);
+            
+            // Find auto-fill text fields
+            const autoFillFields = this.allQuestions.filter(q => 
+                q.type === 'text_short' && q.config?.datasource_id && q.config?.parent_question_id
+            );
+            
+            console.log(`🔗 [Cascading] Found ${dynamicDropdowns.length} cascading dropdowns, ${autoFillFields.length} auto-fill fields`);
+            
+            // Load cascading dropdowns
+            for (const q of dynamicDropdowns) {
+                const parentId = q.config.parent_question_id;
+                const parentValue = this.answers[parentId] 
+                    ?? this.answers[String(parentId)] 
+                    ?? this.answers[Number(parentId)];
+                
+                console.log(`🔗 [Cascading] Dropdown Q${q.id} - parent Q${parentId} value:`, parentValue);
+                
+                if (parentValue) {
+                    console.log(`🔗 [Cascading] Dropdown Q${q.id} - Loading options for parent value "${parentValue}"`);
+                    await this.loadSingleDynamicDropdown(q);
+                }
+            }
+            
+            // Load auto-fill text fields
+            for (const q of autoFillFields) {
+                const parentId = q.config.parent_question_id;
+                const parentValue = this.answers[parentId] 
+                    ?? this.answers[String(parentId)] 
+                    ?? this.answers[Number(parentId)];
+                
+                console.log(`🔗 [Cascading] Auto-fill Q${q.id} - parent Q${parentId} value:`, parentValue);
+                
+                if (parentValue) {
+                    console.log(`🔗 [Cascading] Auto-fill Q${q.id} - Loading value for parent value "${parentValue}"`);
+                    await this.autoFillTextField(q, parentValue);
+                }
+            }
+            
+            console.log('✅ [Cascading] Cascading check complete');
+        },
+        
+        /**
          * Load options for a single dynamic dropdown question
          * @param {Object} q - The question object
          */
         async loadSingleDynamicDropdown(q) {
-            console.log(`📊 [Dynamic Dropdown Q${q.id}] Starting load for: "${q.label}"`);
-            console.log(`📊 [Dynamic Dropdown Q${q.id}] Config:`, q.config);
-            
             const datasourceId = q.config?.datasource_id;
             if (!datasourceId) {
-                console.warn(`⚠️ [Dynamic Dropdown Q${q.id}] No datasource_id in config!`);
                 return;
             }
-            
-            console.log(`📊 [Dynamic Dropdown Q${q.id}] Using datasource ID: ${datasourceId}`);
             
             try {
                 // Check if this is a cascading dropdown with a parent
@@ -1783,11 +2305,8 @@ function publicForm(formId, mode, formSlug) {
                         ?? this.answers[String(parentQuestionId)] 
                         ?? this.answers[Number(parentQuestionId)];
                     
-                    console.log(`🔗 [Dynamic Dropdown Q${q.id}] Cascading - Parent Q${parentQuestionId} value:`, parentValue);
-                    
                     // Don't load options if parent has no selection yet
                     if (!parentValue) {
-                        console.log(`⏸️ [Dynamic Dropdown Q${q.id}] Parent has no value, skipping load`);
                         q.options = [];
                         return;
                     }
@@ -1799,59 +2318,16 @@ function publicForm(formId, mode, formSlug) {
                     url += `?parent_value=${encodeURIComponent(parentValue)}`;
                 }
                 
-                console.log(`🌐 [Dynamic Dropdown Q${q.id}] Fetching from: ${url}`);
-                
                 const response = await fetch(url, { credentials: 'include' });
-                console.log(`📡 [Dynamic Dropdown Q${q.id}] Response status: ${response.status} ${response.statusText}`);
-                
                 const data = await response.json();
-                console.log(`📥 [Dynamic Dropdown Q${q.id}] Response data:`, data);
                 
                 if (data.success && data.data) {
-                    console.log(`📦 [Dynamic Dropdown Q${q.id}] Raw API data (first 3):`, data.data.slice(0, 3));
-                    
-                    // Validate data structure
-                    let hasErrors = false;
-                    const newOptions = data.data.map((item, idx) => {
-                        // Check if item has required fields
-                        if (!item.hasOwnProperty('value')) {
-                            console.error(`❌ [Dynamic Dropdown Q${q.id}] Item ${idx} missing 'value' field:`, item);
-                            hasErrors = true;
-                        }
-                        if (!item.hasOwnProperty('label')) {
-                            console.error(`❌ [Dynamic Dropdown Q${q.id}] Item ${idx} missing 'label' field:`, item);
-                            hasErrors = true;
-                        }
-                        
-                        const mapped = {
+                    const newOptions = data.data.map((item) => {
+                        return {
                             value: item.value,
                             label: item.label
                         };
-                        
-                        // Warn about empty values
-                        if (mapped.value === null || mapped.value === undefined || mapped.value === '') {
-                            console.warn(`⚠️ [Dynamic Dropdown Q${q.id}] Item ${idx} has empty value:`, item);
-                        }
-                        
-                        // Log first few for debugging
-                        if (idx < 3) {
-                            console.log(`📦 [Dynamic Dropdown Q${q.id}] Mapped option ${idx}:`, {
-                                input: item,
-                                output: mapped,
-                                valueType: typeof mapped.value,
-                                labelType: typeof mapped.label
-                            });
-                        }
-                        
-                        return mapped;
                     });
-                    
-                    if (hasErrors) {
-                        console.error(`❌ [Dynamic Dropdown Q${q.id}] DATASOURCE CONFIGURATION ERROR: Data must have 'value' and 'label' fields`);
-                        console.error(`❌ [Dynamic Dropdown Q${q.id}] Check datasource configuration in admin panel`);
-                    }
-                    
-                    console.log(`✅ [Dynamic Dropdown Q${q.id}] Loaded ${newOptions.length} options:`, newOptions.slice(0, 5));
                     
                     // Update the question in form.sections (the source of truth)
                     for (const section of this.form.sections) {
@@ -1861,17 +2337,13 @@ function publicForm(formId, mode, formSlug) {
                         if (sectionQ) {
                             // Use spread to trigger reactivity
                             sectionQ.options = [...newOptions];
-                            console.log(`✅ [Dynamic Dropdown Q${q.id}] Updated options in form.sections`);
                             break;
                         }
                     }
                     
                     // Also update q.options for consistency
                     q.options = newOptions;
-                    console.log(`✅ [Dynamic Dropdown Q${q.id}] Updated q.options directly`);
                 } else {
-                    console.error(`❌ [Dynamic Dropdown Q${q.id}] API returned success=false or no data`);
-                    console.error(`❌ [Dynamic Dropdown Q${q.id}] Full response:`, data);
                     q.options = [];
                     
                     // Clear in form.sections too
@@ -1898,21 +2370,23 @@ function publicForm(formId, mode, formSlug) {
          * @param {Object} oldAnswers - Previous answers object
          */
         async handleCascadingDropdownChange(newAnswers, oldAnswers) {
-            // Find all dynamic dropdowns that have a parent - look in form.sections, not allQuestions
+            // Find all cascading questions (dropdowns AND text fields) - look in form.sections, not allQuestions
             const cascadingQuestions = [];
             for (const section of this.form.sections) {
                 for (const q of section.questions) {
+                    // Dynamic dropdowns
                     if ((q.type === 'dropdown_dynamic' || q.type === 'dropdown_cascade') && q.config?.parent_question_id) {
-                        cascadingQuestions.push(q);
+                        cascadingQuestions.push({ question: q, type: 'dropdown' });
+                    }
+                    // Text fields with datasource
+                    if (q.type === 'text_short' && q.config?.datasource_id && q.config?.parent_question_id) {
+                        cascadingQuestions.push({ question: q, type: 'text' });
                     }
                 }
             }
             
-            if (cascadingQuestions.length > 0) {
-                console.log(`🔗 [Cascading] Checking ${cascadingQuestions.length} cascading questions...`);
-            }
-            
-            for (const q of cascadingQuestions) {
+            for (const item of cascadingQuestions) {
+                const q = item.question;
                 const parentId = q.config.parent_question_id;
                 
                 // Try both string and number keys to get the value
@@ -1924,24 +2398,77 @@ function publicForm(formId, mode, formSlug) {
                 
                 // Only reload if value actually changed
                 if (newParentValue !== oldParentValue) {
-                    console.log(`🔗 [Cascading Q${q.id}] Parent value changed: "${oldParentValue}" → "${newParentValue}"`);
-                    
                     // Update the cache
                     this[cacheKey] = newParentValue;
                     
                     // Clear current answer since parent changed
                     this.answers[q.id] = '';
                     
-                    // Reload options and wait for completion
-                    await this.loadSingleDynamicDropdown(q);
-                    
-                    // Force Alpine to detect the change by triggering reactivity
-                    const qIndex = this.allQuestions.findIndex(question => question.id === q.id);
-                    if (qIndex > -1) {
-                        // Create new options array to trigger reactivity
-                        this.allQuestions[qIndex].options = [...(q.options || [])];
+                    if (item.type === 'dropdown') {
+                        // Reload options for dropdown
+                        await this.loadSingleDynamicDropdown(q);
+                        
+                        // Force Alpine to detect the change by triggering reactivity
+                        const qIndex = this.allQuestions.findIndex(question => question.id === q.id);
+                        if (qIndex > -1) {
+                            // Create new options array to trigger reactivity
+                            this.allQuestions[qIndex].options = [...(q.options || [])];
+                        }
+                    } else if (item.type === 'text') {
+                        // Auto-fill text field
+                        await this.autoFillTextField(q, newParentValue);
                     }
                 }
+            }
+        },
+        
+        /**
+         * Auto-fill text field from datasource
+         * @param {Object} q - The question object
+         * @param {string} parentValue - The parent question's value
+         */
+        async autoFillTextField(q, parentValue) {
+            const datasourceId = q.config?.datasource_id;
+            if (!datasourceId) {
+                return;
+            }
+            
+            if (!parentValue) {
+                this.answers[q.id] = '';
+                return;
+            }
+            
+            try {
+                // Build the API URL with parent_value query param
+                const url = `/api/public/datasources/${datasourceId}/options/?parent_value=${encodeURIComponent(parentValue)}`;
+                const response = await fetch(url, { credentials: 'include' });
+                const data = await response.json();
+                
+                if (data.success && data.data) {
+                    const results = data.data;
+                    
+                    if (results.length === 0) {
+                        this.answers[q.id] = '';
+                    } else {
+                        const firstResult = results[0];
+                        let value = '';
+                        
+                        // Check if specific column is configured (for multi-column datasources)
+                        if (q.config?.datasource_column && firstResult.data) {
+                            // Use specific column from data object
+                            value = firstResult.data[q.config.datasource_column] || '';
+                        } else {
+                            // Fall back to value field (standard behavior)
+                            value = firstResult.value || firstResult.label;
+                        }
+                        
+                        this.answers[q.id] = value;
+                    }
+                } else {
+                    console.error(`❌ [Auto-fill Q${q.id}] Failed to fetch:`, data.message || 'Unknown error');
+                }
+            } catch (error) {
+                console.error(`❌ [Auto-fill Q${q.id}] Error:`, error);
             }
         },
         
@@ -2230,7 +2757,7 @@ function publicForm(formId, mode, formSlug) {
                 
                 // Process query string with merge tags if enabled
                 if (confirmation.pass_field_data && confirmation.query_string) {
-                    const processedQuery = this.processMergeTags(confirmation.query_string);
+                    const processedQuery = this.processConfirmationMergeTags(confirmation.query_string);
                     const separator = url.includes('?') ? '&' : '?';
                     url = url + separator + processedQuery;
                 }
@@ -2241,7 +2768,7 @@ function publicForm(formId, mode, formSlug) {
                 }, 100);
             } else {
                 // Text confirmation - process merge tags in message
-                this.confirmationMessage = this.processMergeTags(confirmation.message || '');
+                this.confirmationMessage = this.processConfirmationMergeTags(confirmation.message || '');
             }
         },
         
@@ -2300,7 +2827,7 @@ function publicForm(formId, mode, formSlug) {
          * @param {string} text - Text containing merge tags
          * @returns {string} Text with merge tags replaced
          */
-        processMergeTags(text) {
+        processConfirmationMergeTags(text) {
             if (!text) return '';
             
             // Replace {form_title}
@@ -2626,36 +3153,48 @@ function publicForm(formId, mode, formSlug) {
             
             switch (q.type) {
                 case 'text_short':
+                    const readonly = q.config?.readonly ? 'readonly' : '';
+                    const readonlyClass = q.config?.readonly ? 'bg-gray-50 text-gray-600 cursor-not-allowed' : '';
                     return `<input type="text" id="${id}" x-model="answers[${q.id}]" 
-                            :value="answers[${q.id}] || ''"
-                            placeholder="${q.config?.placeholder || ''}" class="${inputClass}">`;
+                            ${readonly}
+                            placeholder="${q.config?.placeholder || ''}" class="${inputClass} ${readonlyClass}">`;
                 
                 case 'text_long':
+                    const readonlyTextLong = q.config?.readonly ? 'readonly' : '';
+                    const readonlyClassTextLong = q.config?.readonly ? 'bg-gray-50 text-gray-600 cursor-not-allowed' : '';
                     return `<textarea id="${id}" x-model="answers[${q.id}]" rows="4"
-                            :value="answers[${q.id}] || ''"
-                            placeholder="${q.config?.placeholder || ''}" class="${inputClass}"></textarea>`;
+                            ${readonlyTextLong}
+                            placeholder="${q.config?.placeholder || ''}" class="${inputClass} ${readonlyClassTextLong}"></textarea>`;
                 
                 case 'number':
+                    const readonlyNumber = q.config?.readonly ? 'readonly' : '';
+                    const readonlyClassNumber = q.config?.readonly ? 'bg-gray-50 text-gray-600 cursor-not-allowed' : '';
                     return `<input type="number" id="${id}" x-model="answers[${q.id}]"
-                            :value="answers[${q.id}] || ''"
+                            ${readonlyNumber}
                             @blur="validateNumberRange(${q.id})"
                             min="${q.config?.min || ''}" max="${q.config?.max || ''}" 
-                            step="${q.config?.step || 'any'}" class="${inputClass}">`;
+                            step="${q.config?.step || 'any'}" class="${inputClass} ${readonlyClassNumber}">`;
                 
                 case 'email':
+                    const readonlyEmail = q.config?.readonly ? 'readonly' : '';
+                    const readonlyClassEmail = q.config?.readonly ? 'bg-gray-50 text-gray-600 cursor-not-allowed' : '';
                     return `<input type="email" id="${id}" x-model="answers[${q.id}]"
-                            :value="answers[${q.id}] || ''"
-                            placeholder="${q.config?.placeholder || 'email@example.com'}" class="${inputClass}">`;
+                            ${readonlyEmail}
+                            placeholder="${q.config?.placeholder || 'email@example.com'}" class="${inputClass} ${readonlyClassEmail}">`;
                 
                 case 'phone':
+                    const readonlyPhone = q.config?.readonly ? 'readonly' : '';
+                    const readonlyClassPhone = q.config?.readonly ? 'bg-gray-50 text-gray-600 cursor-not-allowed' : '';
                     return `<input type="tel" id="${id}" x-model="answers[${q.id}]"
-                            :value="answers[${q.id}] || ''"
-                            placeholder="${q.config?.placeholder || '+61 481 123 456'}" class="${inputClass}">`;
+                            ${readonlyPhone}
+                            placeholder="${q.config?.placeholder || '+61 481 123 456'}" class="${inputClass} ${readonlyClassPhone}">`;
                 
                 case 'date':
                     const minDate = q.config?.min_date || '';
                     const maxDate = q.config?.max_date || '';
                     const hasRestrictions = q.config?.date_restriction && q.config.date_restriction !== '';
+                    const readonlyDate = q.config?.readonly ? 'readonly' : '';
+                    const readonlyClassDate = q.config?.readonly ? 'bg-gray-50 text-gray-600 cursor-not-allowed' : '';
                     let dateHelp = '';
                     
                     // Add restriction help
@@ -2681,8 +3220,8 @@ function publicForm(formId, mode, formSlug) {
                             ${!hasRestrictions && minDate ? `min="${minDate}"` : ''} 
                             ${!hasRestrictions && maxDate ? `max="${maxDate}"` : ''} 
                             placeholder="${hasRestrictions ? 'Select date...' : ''}"
-                            class="${inputClass}"
-                            ${hasRestrictions ? 'readonly' : ''}>
+                            class="${inputClass} ${readonlyClassDate}"
+                            ${hasRestrictions || readonlyDate ? 'readonly' : ''}>
                         ${dateHelp}
                     </div>`;
                 
@@ -2690,6 +3229,8 @@ function publicForm(formId, mode, formSlug) {
                     const timeStep = q.config?.include_seconds ? 1 : (q.config?.time_step ? q.config.time_step * 60 : 60);
                     const minTime = q.config?.min_time || '';
                     const maxTime = q.config?.max_time || '';
+                    const readonlyTime = q.config?.readonly ? 'readonly' : '';
+                    const readonlyClassTime = q.config?.readonly ? 'bg-gray-50 text-gray-600 cursor-not-allowed' : '';
                     let timeHelp = '';
                     if (minTime && maxTime) {
                         timeHelp = `<p class="mt-1 text-sm text-gray-600">Select a time between ${this.formatTime(minTime)} and ${this.formatTime(maxTime)}</p>`;
@@ -2700,9 +3241,10 @@ function publicForm(formId, mode, formSlug) {
                     }
                     return `<div>
                         <input type="time" id="${id}" x-model="answers[${q.id}]"
+                            ${readonlyTime}
                             ${minTime ? `min="${minTime}"` : ''} 
                             ${maxTime ? `max="${maxTime}"` : ''} 
-                            step="${timeStep}" class="${inputClass}">
+                            step="${timeStep}" class="${inputClass} ${readonlyClassTime}">
                         ${timeHelp}
                     </div>`;
                 
@@ -2829,6 +3371,8 @@ function publicForm(formId, mode, formSlug) {
         
         renderRadio(q) {
             const options = q.options || [];
+            const allowOther = q.config?.allow_other || false;
+            
             return `<div class="space-y-2">
                 ${options.map(opt => {
                     // Escape single quotes in value for JS string
@@ -2839,33 +3383,129 @@ function publicForm(formId, mode, formSlug) {
                         <input type="radio" name="q_${q.id}" value="${opt.value}" 
                                x-model="answers[${q.id}]"
                                :checked="answers[${q.id}] === '${escapedValue}'"
+                               @change="if (answers[${q.id}] !== '__other__') { delete answers['${q.id}_other_text']; }"
                                style="accent-color: var(--theme-primary)"
                                class="w-4 h-4">
                         <span>${opt.label}</span>
                     </label>`;
                 }).join('')}
+                ${allowOther ? `
+                    <label class="flex items-start gap-3 p-3 border border-gray-200 rounded-lg hover:bg-gray-50 cursor-pointer transition-colors"
+                           :class="answers[${q.id}] === '__other__' ? 'border-blue-500 bg-blue-50' : ''">
+                        <input type="radio" name="q_${q.id}" value="__other__" 
+                               x-model="answers[${q.id}]"
+                               :checked="answers[${q.id}] === '__other__'"
+                               style="accent-color: var(--theme-primary)"
+                               class="w-4 h-4 mt-0.5">
+                        <div class="flex-1">
+                            <span class="block mb-2">Other</span>
+                            <input type="text" 
+                                   x-model="answers['${q.id}_other_text']"
+                                   @focus="answers[${q.id}] = '__other__'"
+                                   placeholder="Please specify..."
+                                   class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                                   :disabled="answers[${q.id}] !== '__other__'">
+                        </div>
+                    </label>
+                ` : ''}
             </div>`;
         },
         
         renderCheckbox(q) {
             const options = q.options || [];
+            const allowOther = q.config?.allow_other || false;
+            
             return `<div class="space-y-2">
                 ${options.map(opt => `
                     <label class="flex items-center gap-3 p-3 border border-gray-200 rounded-lg hover:bg-gray-50 cursor-pointer transition-colors">
                         <input type="checkbox" value="${opt.value}" 
                                x-model="answers[${q.id}]"
+                               @change="
+                                   if (!answers[${q.id}] || !answers[${q.id}].includes('__other__')) {
+                                       delete answers['${q.id}_other_text'];
+                                   }
+                               "
                                style="accent-color: var(--theme-primary)"
                                class="w-4 h-4 rounded">
                         <span>${opt.label}</span>
                     </label>
                 `).join('')}
+                ${allowOther ? `
+                    <label class="flex items-start gap-3 p-3 border border-gray-200 rounded-lg hover:bg-gray-50 cursor-pointer transition-colors">
+                        <input type="checkbox" value="__other__" 
+                               x-model="answers[${q.id}]"
+                               style="accent-color: var(--theme-primary)"
+                               class="w-4 h-4 rounded mt-0.5">
+                        <div class="flex-1">
+                            <span class="block mb-2">Other</span>
+                            <input type="text" 
+                                   x-model="answers['${q.id}_other_text']"
+                                   @focus="
+                                       if (!answers[${q.id}]) answers[${q.id}] = [];
+                                       if (!answers[${q.id}].includes('__other__')) {
+                                           answers[${q.id}].push('__other__');
+                                       }
+                                   "
+                                   placeholder="Please specify..."
+                                   class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                                   :disabled="!answers[${q.id}] || !answers[${q.id}].includes('__other__')">
+                        </div>
+                    </label>
+                ` : ''}
             </div>`;
         },
         
         renderDropdown(q) {
             const options = q.options || [];
-            return `<select x-model="answers[${q.id}]" 
-                           x-init="$nextTick(() => { if (answers[${q.id}]) $el.value = answers[${q.id}]; })"
+            const needsSearch = options.length > 5;
+            const selectId = 'dropdown_' + q.id;
+            
+            return `<select id="${selectId}"
+                           x-model="answers[${q.id}]" 
+                           x-init="
+                               $nextTick(() => { 
+                                   if (answers[${q.id}]) $el.value = answers[${q.id}]; 
+                                   ${needsSearch ? `
+                                   console.log('🔧 [Dropdown Init] Q${q.id} - Initializing Choices.js, current answer:', answers[${q.id}]);
+                                   const choice = new Choices($el, {
+                                       searchEnabled: true,
+                                       itemSelectText: '',
+                                       shouldSort: false,
+                                       searchPlaceholderValue: 'Search...',
+                                       noResultsText: 'No options found',
+                                       noChoicesText: 'No options to choose from'
+                                   });
+                                   $el._choices = choice;
+                                   console.log('🔧 [Dropdown Init] Q${q.id} - Choices.js initialized');
+                                   
+                                   // If there's a pre-selected value (from dynamic population or default), set it in Choices.js
+                                   if (answers[${q.id}]) {
+                                       console.log('🔧 [Dropdown Init] Q${q.id} - Setting value in Choices.js:', answers[${q.id}]);
+                                       choice.setChoiceByValue(answers[${q.id}]);
+                                       console.log('✅ [Dropdown Init] Q${q.id} - Value set in Choices.js');
+                                   } else {
+                                       console.log('⚠️ [Dropdown Init] Q${q.id} - No pre-selected value to set');
+                                   }
+                                   
+                                   // Listen to Choices.js change event and sync with Alpine
+                                   $el.addEventListener('change', (e) => {
+                                       console.log('📊 [Dropdown] Choices.js change detected for Q${q.id}:', e.target.value);
+                                       answers[${q.id}] = e.target.value;
+                                       $nextTick(() => evaluateLogic());
+                                   });
+                                   
+                                   // Watch for answer changes (e.g., from dynamic population) and update Choices.js
+                                   $watch('answers[${q.id}]', (newValue) => {
+                                       if (newValue) {
+                                           console.log('🔧 [Dropdown] Q${q.id} - Answer changed to:', newValue);
+                                           choice.setChoiceByValue(newValue);
+                                           console.log('✅ [Dropdown] Q${q.id} - Choices.js updated with new value');
+                                       }
+                                   });
+                                   ` : ''}
+                               });
+                           "
+                           @change="if (!$el._choices) { $nextTick(() => evaluateLogic()); }"
                            class="${this.getInputClasses()}">
                 <option value="">Select an option</option>
                 ${options.map(opt => `<option value="${opt.value}">${opt.label}</option>`).join('')}
@@ -2878,9 +3518,66 @@ function publicForm(formId, mode, formSlug) {
          */
         renderDynamicDropdown(q) {
             // Use getQuestionOptions helper which looks in form.sections (not filtered allQuestions)
-            return `<select x-model="answers[${q.id}]" 
-                           x-init="$nextTick(() => { if (answers[${q.id}]) $el.value = answers[${q.id}]; })"
-                           @change="$nextTick(() => evaluateLogic())"
+            const selectId = 'dropdown_dynamic_' + q.id;
+            
+            return `<select id="${selectId}"
+                           x-model="answers[${q.id}]" 
+                           x-init="
+                               $nextTick(() => { 
+                                   if (answers[${q.id}]) $el.value = answers[${q.id}]; 
+                               });
+                               
+                               // Watch for option changes and reinitialize Choices if needed
+                               $watch('form.sections', () => {
+                                   $nextTick(() => {
+                                       const opts = getQuestionOptions(${q.id});
+                                       console.log('🔧 [Dynamic Dropdown] Q${q.id} - Options count:', opts.length, 'Current answer:', answers[${q.id}]);
+                                       if (opts.length > 5 && !$el._choices) {
+                                           console.log('🔧 [Dynamic Dropdown] Q${q.id} - Initializing Choices.js');
+                                           const choice = new Choices($el, {
+                                               searchEnabled: true,
+                                               itemSelectText: '',
+                                               shouldSort: false,
+                                               searchPlaceholderValue: 'Search...',
+                                               noResultsText: 'No options found',
+                                               noChoicesText: 'No options to choose from'
+                                           });
+                                           $el._choices = choice;
+                                           console.log('🔧 [Dynamic Dropdown] Q${q.id} - Choices.js initialized');
+                                           
+                                           // Listen to Choices.js change event and sync with Alpine
+                                           $el.addEventListener('change', (e) => {
+                                               console.log('📊 [Dropdown] Choices.js change detected for Q${q.id}:', e.target.value);
+                                               answers[${q.id}] = e.target.value;
+                                               $nextTick(() => evaluateLogic());
+                                           });
+                                           
+                                           if (answers[${q.id}]) {
+                                               console.log('🔧 [Dynamic Dropdown] Q${q.id} - Setting value in Choices.js:', answers[${q.id}]);
+                                               choice.setChoiceByValue(answers[${q.id}]);
+                                               console.log('✅ [Dynamic Dropdown] Q${q.id} - Value set in Choices.js');
+                                           } else {
+                                               console.log('⚠️ [Dynamic Dropdown] Q${q.id} - No pre-selected value to set');
+                                           }
+                                       } else if (opts.length > 5 && $el._choices) {
+                                           // Update existing Choices instance
+                                           if (answers[${q.id}]) {
+                                               $el._choices.setChoiceByValue(answers[${q.id}]);
+                                           }
+                                       }
+                                   });
+                               });
+                               
+                               // Watch for answer changes (e.g., from dynamic population) and update Choices.js
+                               $watch('answers[${q.id}]', (newValue) => {
+                                   if ($el._choices && newValue) {
+                                       console.log('🔧 [Dynamic Dropdown] Q${q.id} - Answer changed to:', newValue);
+                                       $el._choices.setChoiceByValue(newValue);
+                                       console.log('✅ [Dynamic Dropdown] Q${q.id} - Choices.js updated with new value');
+                                   }
+                               });
+                           "
+                           @change="if (!$el._choices) { $nextTick(() => evaluateLogic()); }"
                            class="${this.getInputClasses()}">
                 <option value="">Select an option</option>
                 <template x-for="(opt, optIdx) in getQuestionOptions(${q.id})" :key="\`q${q.id}_opt_\${opt.value}_\${optIdx}\`">
@@ -2905,19 +3602,9 @@ function publicForm(formId, mode, formSlug) {
                     question && (question.id == questionId || String(question.id) === String(questionId))
                 );
                 if (q) {
-                    const options = q.options || [];
-                    console.log(`📋 [getQuestionOptions] Q${questionId} has ${options.length} options:`, 
-                        options.slice(0, 3).map(o => ({
-                            value: o.value,
-                            label: o.label,
-                            hasValue: !!o.value,
-                            hasLabel: !!o.label
-                        }))
-                    );
-                    return options;
+                    return q.options || [];
                 }
             }
-            console.warn(`⚠️ [getQuestionOptions] Question ${questionId} not found`);
             return [];
         },
         
@@ -3288,15 +3975,21 @@ function publicForm(formId, mode, formSlug) {
             
             switch (q.type) {
                 case 'text_short':
+                    const readonly = q.config?.readonly ? 'readonly' : '';
+                    const readonlyStyle = q.config?.readonly ? 'bg-gray-50 text-gray-600 cursor-not-allowed' : 'bg-transparent';
                     return `<input type="text" x-model="answers[${q.id}]" @keydown.enter="nextQuestion()"
+                            ${readonly}
                             placeholder="${q.config?.placeholder || 'Type your answer...'}"
-                            class="w-full text-xl px-0 py-4 border-0 border-b-2 border-gray-300 focus:border-blue-600 focus:ring-0 bg-transparent"
+                            class="w-full text-xl px-0 py-4 border-0 border-b-2 border-gray-300 focus:border-blue-600 focus:ring-0 ${readonlyStyle}"
                             autofocus>`;
                 
                 case 'text_long':
+                    const readonlyTextLongConv = q.config?.readonly ? 'readonly' : '';
+                    const readonlyStyleTextLongConv = q.config?.readonly ? 'bg-gray-50 text-gray-600 cursor-not-allowed' : '';
                     return `<textarea x-model="answers[${q.id}]" rows="4"
+                            ${readonlyTextLongConv}
                             placeholder="${q.config?.placeholder || 'Type your answer...'}"
-                            class="w-full text-lg px-4 py-3 border-2 border-gray-300 rounded-lg focus:border-blue-600 focus:ring-0"></textarea>`;
+                            class="w-full text-lg px-4 py-3 border-2 border-gray-300 rounded-lg focus:border-blue-600 focus:ring-0 ${readonlyStyleTextLongConv}"></textarea>`;
                 
                 case 'radio':
                     return this.renderRadioConversational(q);
@@ -4029,6 +4722,32 @@ function publicForm(formId, mode, formSlug) {
                     questionEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
                     const input = questionEl.querySelector('input, select, textarea');
                     if (input) {
+                        setTimeout(() => input.focus(), 300);
+                    }
+                }
+            });
+        },
+        
+        /**
+         * Scroll to first validation error and focus it (for traditional mode validation failures).
+         */
+        scrollToFirstError(questionId) {
+            this.$nextTick(() => {
+                const questionEl = document.querySelector(`[data-question-id="${questionId}"]`);
+                if (questionEl) {
+                    // Scroll to the question with error
+                    questionEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    
+                    // Highlight the error briefly by adding a visual pulse effect
+                    const errorEl = questionEl.querySelector('.text-red-600, .text-red-500');
+                    if (errorEl) {
+                        errorEl.classList.add('animate-pulse');
+                        setTimeout(() => errorEl.classList.remove('animate-pulse'), 2000);
+                    }
+                    
+                    // Focus the input field
+                    const input = questionEl.querySelector('input, select, textarea, button');
+                    if (input && !input.disabled && !input.readOnly) {
                         setTimeout(() => input.focus(), 300);
                     }
                 }

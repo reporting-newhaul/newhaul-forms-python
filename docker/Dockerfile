@@ -1,8 +1,8 @@
 # =============================================================================
 # Form Builder - Production Dockerfile
 # Updated: 2026-01-12
-# Description: Multi-stage build for optimized production container
-# Changes: Removed redundant gunicorn installation (already in requirements.txt)
+# Description: Multi-stage build with automatic initialization on startup
+# Changes: Added entrypoint.sh for auto migrations and collectstatic
 # =============================================================================
 
 # Stage 1: Build stage
@@ -47,8 +47,12 @@ ENV PATH="/opt/venv/bin:$PATH"
 # Copy application code
 COPY backend/ /app/
 
-# Create necessary directories
+# Copy entrypoint script
+COPY docker/entrypoint.sh /app/entrypoint.sh
+
+# Create necessary directories and set permissions
 RUN mkdir -p /app/static /app/media /app/logs && \
+    chmod +x /app/entrypoint.sh && \
     chown -R formbuilder:formbuilder /app
 
 # Set environment variables
@@ -56,18 +60,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     DJANGO_SETTINGS_MODULE=formbuilder.settings.production
 
-# Collect static files
-RUN python manage.py collectstatic --noinput --clear
-
-# Switch to non-root user
+# Switch to non-root user (collectstatic runs in entrypoint)
 USER formbuilder
 
 # Expose port
 EXPOSE 8000
 
 # Health check
-HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/')" || exit 1
 
-# Run gunicorn
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "4", "--threads", "2", "--timeout", "120", "formbuilder.wsgi:application"]
+# Run entrypoint script (handles migrations, collectstatic, and starts gunicorn)
+ENTRYPOINT ["/app/entrypoint.sh"]

@@ -1,0 +1,24 @@
+# =============================================================================
+# Form Builder - Nginx with Auto SSL
+# Created: 2026-01-12
+# Description: Nginx image with automatic SSL certificate generation
+# =============================================================================
+
+FROM nginx:1.25-alpine
+
+# Install OpenSSL for certificate generation
+RUN apk add --no-cache openssl
+
+# Copy SSL generation script
+COPY docker/generate-ssl-certs.sh /generate-ssl-certs.sh
+COPY docker/nginx-entrypoint.sh /nginx-entrypoint.sh
+
+# Make scripts executable
+RUN chmod +x /generate-ssl-certs.sh /nginx-entrypoint.sh
+
+# Create SSL directory
+RUN mkdir -p /etc/nginx/ssl
+
+# Use custom entrypoint
+ENTRYPOINT ["/nginx-entrypoint.sh"]
+CMD ["nginx", "-g", "daemon off;"]

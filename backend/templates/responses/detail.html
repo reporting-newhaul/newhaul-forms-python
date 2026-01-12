@@ -4,8 +4,15 @@
 {% comment %}
 =============================================================================
 Form Builder - Response Detail Template
-Updated: 2025-12-23
+Updated: 2026-01-11
 Changes:
+- Store and use display_label at submission time instead of datasource lookup (2026-01-11)
+  * Modified getOptionLabel to use stored display_label field first (captured at submission)
+  * Falls back to options lookup only for old data before this feature
+  * Prevents issues when datasource filters out historical values
+- Show both value and label for select-type questions (2026-01-11)
+  * Dropdown/radio/checkbox/image_choice now display labels instead of values
+  * Prevents confusion when values are numeric IDs (e.g., "385" shows as "Label Text")
 - Added PDF export button for individual responses (2025-12-23)
 - Response editing now uses proper input types matching ALL form question types (2025-12-23)
   * Non-editable: signature, file_upload
@@ -160,11 +167,11 @@ Description: View and edit a single form response with all answers
                                     <div class="bg-gray-50 rounded-lg p-3" x-html="formatTableDisplay(answer)"></div>
                                 </template>
                                 
-                                <!-- Checkbox/Multi-select - formatted list -->
+                                <!-- Checkbox/Multi-select - formatted list with labels -->
                                 <template x-if="answer.question_type === 'checkbox' && answer.values && answer.values.length > 0">
                                     <ul class="list-disc list-inside space-y-1">
                                         <template x-for="val in answer.values" :key="val">
-                                            <li x-text="val"></li>
+                                            <li x-html="getOptionLabel(answer, val)"></li>
                                         </template>
                                     </ul>
                                 </template>
@@ -193,13 +200,13 @@ Description: View and edit a single form response with all answers
                                     <p class="text-gray-400 italic">No rating provided</p>
                                 </template>
                                 
-                                <!-- Image Choice - show selected with image if available -->
+                                <!-- Image Choice - show selected with image if available and label -->
                                 <template x-if="answer.question_type === 'image_choice' && answer.value">
                                     <div class="flex items-center gap-3">
                                         <template x-if="getSelectedOptionImage(answer)">
                                             <img :src="getSelectedOptionImage(answer)" class="w-16 h-16 object-cover rounded-lg border">
                                         </template>
-                                        <span x-text="answer.value"></span>
+                                        <span x-html="getOptionLabel(answer, answer.value)"></span>
                                     </div>
                                 </template>
                                 <template x-if="answer.question_type === 'image_choice' && !answer.value">
@@ -209,13 +216,20 @@ Description: View and edit a single form response with all answers
                                 <!-- Regular text-based answers -->
                                 <template x-if="!['signature', 'matrix', 'input_table', 'checkbox', 'slider', 'image_choice'].includes(answer.question_type)">
                                     <div>
-                                        <template x-if="answer.display_value">
-                                            <p x-text="answer.display_value"></p>
+                                        <!-- For dropdown/radio, show label instead of value -->
+                                        <template x-if="['dropdown', 'dropdown_dynamic', 'radio'].includes(answer.question_type) && answer.value">
+                                            <p x-html="getOptionLabel(answer, answer.value)"></p>
                                         </template>
-                                        <template x-if="!answer.display_value && answer.value">
-                                            <p x-text="answer.value"></p>
+                                        <!-- For other types, show display_value or value -->
+                                        <template x-if="!['dropdown', 'dropdown_dynamic', 'radio'].includes(answer.question_type)">
+                                            <template x-if="answer.display_value">
+                                                <p x-text="answer.display_value"></p>
+                                            </template>
+                                            <template x-if="!answer.display_value && answer.value">
+                                                <p x-text="answer.value"></p>
+                                            </template>
                                         </template>
-                                        <template x-if="!answer.display_value && !answer.value">
+                                        <template x-if="!answer.value">
                                             <p class="text-gray-400 italic">No answer provided</p>
                                         </template>
                                     </div>
@@ -627,6 +641,41 @@ function responseDetail(formId, responseId) {
                 // Remove value
                 answer.values = answer.values.filter(v => v !== value);
             }
+        },
+        
+        /**
+         * Get the display label for a question option value.
+         * For select-type questions, uses stored display_label (preferred) or maps value to label from options.
+         * Shows label with value in italics brackets: "Label (value)"
+         * @param {Object} answer - The answer object
+         * @param {string} value - The stored value
+         * @returns {string} Display label with value in brackets
+         */
+        getOptionLabel(answer, value) {
+            // FIRST: Check for stored display_label (captured at submission time - most reliable)
+            if (answer.display_label) {
+                return `${answer.display_label} <em class="text-gray-500">(${value})</em>`;
+            }
+            
+            // FALLBACK: Lookup from options (for old data before display_label feature)
+            if (!answer.question_options || answer.question_options.length === 0) {
+                return value;
+            }
+            
+            // Try exact match first
+            let option = answer.question_options.find(opt => opt.value === value);
+            
+            // If no exact match, try string comparison (type coercion)
+            if (!option) {
+                option = answer.question_options.find(opt => String(opt.value) === String(value));
+            }
+            
+            if (option && option.label && option.label !== value) {
+                // Return label with value in italics brackets
+                return `${option.label} <em class="text-gray-500">(${value})</em>`;
+            }
+            
+            return value;
         },
         
         /**

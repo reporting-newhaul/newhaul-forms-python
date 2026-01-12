@@ -2,6 +2,10 @@
 # Form Builder - Response Views
 # Updated: 2026-01-11
 # Changes:
+# - Use stored display_label for PDF export instead of datasource lookup (2026-01-11)
+#   * PDF export now checks display_label field first (captured at submission)
+#   * Falls back to get_option_label_for_pdf only for old data
+#   * Prevents "No match found" errors when datasource filters out historical values
 # - Made finalize endpoint non-blocking using background threads (2026-01-11)
 #   * Notifications, webhooks, and database actions now run in background
 #   * User sees confirmation immediately (~10ms) instead of waiting 7+ seconds
@@ -76,6 +80,103 @@ from .serializers import (
 from apps.database_actions.models import FormDatabaseAction, DatabaseActionLog
 from apps.datasources.connection_manager import get_connection_manager
 import time
+
+
+def get_option_label_for_pdf(question, value: str) -> str:
+    """
+    Get the display label for a question option value in PDF exports.
+    
+    For select-type questions (dropdown, radio, checkbox, image_choice),
+    this maps the stored value to its display label.
+    For dropdown_dynamic, queries the datasource to get the label.
+    
+    @param question: Question instance
+    @param value: The stored value
+    @return: Formatted string showing label instead of value
+    """
+    if not question:
+        return str(value)
+    
+    # Only process select-type questions
+    select_types = ['dropdown', 'dropdown_dynamic', 'dropdown_cascade', 'radio', 'checkbox', 'image_choice']
+    if question.type not in select_types:
+        return str(value)
+    
+    # For dropdown_dynamic and dropdown_cascade, try to fetch from datasource
+    if question.type in ['dropdown_dynamic', 'dropdown_cascade']:
+        logger.info(f"[PDF_LABEL] Question {question.id} is {question.type}, attempting datasource lookup")
+        try:
+            from apps.datasources.connection_manager import get_connection_manager
+            from apps.datasources.models import DataSource
+            from apps.datasources.engine import DataSourceEngine
+            
+            # Get datasource_id from question
+            datasource_id = question.datasource_id
+            logger.info(f"[PDF_LABEL] Datasource ID: {datasource_id}")
+            
+            if datasource_id:
+                datasource = DataSource.objects.get(id=datasource_id, is_active=True)
+                logger.info(f"[PDF_LABEL] Loaded datasource: {datasource.name}")
+                
+                # Use DataSourceEngine to fetch data (already formatted with 'value' and 'label' keys)
+                engine = DataSourceEngine(datasource)
+                results = engine.fetch_options()
+                logger.info(f"[PDF_LABEL] Fetched {len(results)} options from datasource")
+                
+                # Find the option with matching value
+                for idx, option in enumerate(results):
+                    option_value = str(option.get('value', ''))
+                    option_label = str(option.get('label', ''))
+                    
+                    if idx < 3:  # Log first 3 options for debugging
+                        logger.info(f"[PDF_LABEL] Option {idx}: value={option_value} (type: {type(option.get('value'))}), label={option_label}")
+                    
+                    if option_value == str(value):
+                        logger.info(f"[PDF_LABEL] ✅ MATCH FOUND! Value '{value}' maps to label '{option_label}'")
+                        if option_label and option_label != option_value:
+                            # Return label with value in italics brackets
+                            return f"{option_label} <i>({option_value})</i>"
+                        return option_value
+                
+                # No match found in datasource - return value as-is for dynamic dropdowns
+                logger.warning(f"[PDF_LABEL] ❌ No match found for value '{value}' (type: {type(value)}) in {len(results)} rows")
+                logger.warning(f"[PDF_LABEL] Searched value types - Looking for: '{str(value)}' | Sample option values: {[str(r.get('value')) for r in results[:5]]}")
+                
+                # Try to find if value exists with different comparison
+                for option in results:
+                    if str(option.get('value', '')).strip() == str(value).strip():
+                        label = str(option.get('label', ''))
+                        logger.info(f"[PDF_LABEL] ✅ MATCH with strip()! Value '{value}' maps to '{label}'")
+                        return f"{label} <i>({value})</i>" if label != str(value) else str(value)
+                
+                return str(value)
+            else:
+                logger.warning(f"[PDF_LABEL] No datasource_id for question {question.id}")
+                return str(value)
+        except Exception as e:
+            logger.error(f"[PDF_LABEL] ❌ ERROR fetching from datasource for question {question.id}: {e}", exc_info=True)
+            # Fall through to check static options or return value
+    
+    # Get static options for this question
+    try:
+        from apps.forms.models import QuestionOption
+        options = QuestionOption.objects.filter(question=question)
+        
+        # Build value -> label map
+        option_map = {opt.value: opt.label for opt in options}
+        
+        # Find matching label
+        if value in option_map:
+            label = option_map[value]
+            # If label exists and is different from value, show label with value in brackets
+            if label and label != value:
+                return f"{label} <i>({value})</i>"
+            return str(value)
+        else:
+            return str(value)
+    except Exception as e:
+        logger.warning(f"Failed to get option label for question {question.id}: {e}")
+        return str(value)
 
 
 def execute_database_actions(form, form_response):
@@ -697,7 +798,8 @@ class FormResponseViewSet(SuccessResponseMixin, viewsets.ModelViewSet):
         # Answers section
         story.append(Paragraph("Responses", heading_style))
         
-        answers = form_response.answers.all().order_by('question_order', 'id')
+        # Prefetch question to avoid N+1 queries and ensure datasource_id is available
+        answers = form_response.answers.select_related('question').all().order_by('question_order', 'id')
         
         for answer in answers:
             # Question label
@@ -767,7 +869,7 @@ class FormResponseViewSet(SuccessResponseMixin, viewsets.ModelViewSet):
                 except Exception:
                     display_val = str(answer.values or answer.value or "<i>No answer provided</i>")
             elif q_type == 'checkbox':
-                # Format checkbox as bullet list
+                # Format checkbox as bullet list with labels
                 try:
                     checkbox_data = answer.values if answer.values else None
                     if not checkbox_data and answer.value:
@@ -777,7 +879,12 @@ class FormResponseViewSet(SuccessResponseMixin, viewsets.ModelViewSet):
                             checkbox_data = [answer.value] if answer.value else None
                     
                     if checkbox_data and isinstance(checkbox_data, list):
-                        display_val = "<br/>".join([f"• {v}" for v in checkbox_data])
+                        # Get labels for each value
+                        formatted_items = []
+                        for v in checkbox_data:
+                            label = get_option_label_for_pdf(answer.question, str(v))
+                            formatted_items.append(f"• {label}")
+                        display_val = "<br/>".join(formatted_items)
                     elif checkbox_data:
                         display_val = str(checkbox_data)
                     else:
@@ -790,6 +897,21 @@ class FormResponseViewSet(SuccessResponseMixin, viewsets.ModelViewSet):
                     display_val = f"{answer.value}"
                 else:
                     display_val = "<i>No rating provided</i>"
+            elif q_type in ['dropdown', 'dropdown_dynamic', 'radio', 'image_choice']:
+                # Format select-type questions with labels - use stored display_label first
+                if answer.value:
+                    if answer.display_label:
+                        # Use stored label (preferred - captured at submission time)
+                        display_val = f"{answer.display_label} <i>({answer.value})</i>"
+                    elif answer.question:
+                        # Fallback: lookup label (for old data before this feature)
+                        label = get_option_label_for_pdf(answer.question, str(answer.value))
+                        display_val = label
+                    else:
+                        # Question was deleted, just show value
+                        display_val = str(answer.value)
+                else:
+                    display_val = "<i>No selection</i>"
             else:
                 display_val = answer.display_value or answer.value or "<i>No answer provided</i>"
             

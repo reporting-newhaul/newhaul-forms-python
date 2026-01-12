@@ -201,6 +201,11 @@ class ResponseAnswer(TimeStampedModel):
         blank=True,
         help_text='Multiple values (for checkbox, ranking, matrix, etc.)'
     )
+    display_label = models.TextField(
+        blank=True,
+        default='',
+        help_text='Display label for the value at time of submission (for dropdown_dynamic, stores the label when value is an ID)'
+    )
     
     class Meta:
         db_table = 'response_answers'

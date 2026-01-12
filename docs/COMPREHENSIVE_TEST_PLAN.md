@@ -3579,8 +3579,6 @@ After completing tests, fill out this summary:
 
 OTHER FEATURES:
 
-update notification to not only store/ send the values but also labels. e.g in a select drop down the value is a number but text in visual
-
 auto populate another field based on anser of another
 
 

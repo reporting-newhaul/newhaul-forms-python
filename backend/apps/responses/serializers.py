@@ -1,8 +1,16 @@
 # =============================================================================
 # Form Builder - Response Serializers
 # Created: 2025-12-07
-# Updated: 2025-12-29
+# Updated: 2026-01-11
 # Changes: 
+# - Store display_label at submission time for select-type questions (2026-01-11)
+#   * Added get_display_label_for_submission helper to fetch labels from datasources/options
+#   * Updated FormResponseSubmitSerializer and FormResponseDraftSerializer to populate display_label
+#   * display_label field now exposed in ResponseAnswerSerializer for frontend
+#   * Solves issue where datasource filters hide historical values
+# - Enhanced get_question_options to fetch datasource options for dropdown_dynamic (2026-01-11)
+#   * Queries datasource to get available options for dropdown_dynamic/dropdown_cascade
+#   * Enables proper label display in response views for dynamic dropdowns
 # - Added NotificationLogSerializer for viewing notification logs (2025-12-29)
 # - Conditional required validation via logic rules (2025-12-27)
 #   * REQUIRE action makes optional questions required
@@ -34,11 +42,71 @@ Provides serializers for:
 
 from rest_framework import serializers
 from django.utils import timezone
+import logging
 
 from apps.users.serializers import UserMinimalSerializer
-from apps.forms.models import Form, Question, QuestionType, FormSection
+from apps.forms.models import Form, Question, QuestionType, FormSection, QuestionOption
 from apps.logic.models import evaluate_rules_for_form
+from apps.datasources.models import DataSource
+from apps.datasources.engine import DataSourceEngine
 from .models import FormResponse, ResponseAnswer, FileUpload, ResponseStatus, NotificationLog, NotificationStatus
+
+logger = logging.getLogger(__name__)
+
+
+def get_display_label_for_submission(question, value):
+    """
+    Get display label for a question answer at submission time.
+    
+    @param question: Question instance
+    @param value: Answer value (usually an ID for dynamic dropdowns)
+    @return: Display label or None if not applicable
+    """
+    if not value or not question:
+        return None
+    
+    q_type = question.type
+    
+    # Only process select-type questions that may have labels
+    if q_type not in ['dropdown', 'dropdown_dynamic', 'dropdown_cascade', 'radio', 'image_choice']:
+        return None
+    
+    # For dynamic dropdowns, query the datasource
+    if q_type in ['dropdown_dynamic', 'dropdown_cascade'] and question.datasource_id:
+        try:
+            datasource = DataSource.objects.get(id=question.datasource_id)
+            
+            # Fetch options from datasource
+            engine = DataSourceEngine(datasource)
+            options = engine.fetch_options()
+            
+            # Find matching option
+            value_str = str(value).strip()
+            for option in options:
+                if str(option.get('value', '')).strip() == value_str:
+                    return option.get('label', '')
+            
+        except DataSource.DoesNotExist:
+            logger.warning(f"Datasource {question.datasource_id} not found for question {question.id}")
+        except Exception as e:
+            logger.error(f"Error fetching label from datasource for question {question.id}: {e}")
+    
+    # For static dropdowns/radio/image_choice, query QuestionOption
+    else:
+        try:
+            value_str = str(value).strip()
+            option = QuestionOption.objects.filter(
+                question=question,
+                value=value_str
+            ).first()
+            
+            if option:
+                return option.label
+                
+        except Exception as e:
+            logger.error(f"Error fetching static option for question {question.id}: {e}")
+    
+    return None
 
 
 class ResponseAnswerSerializer(serializers.ModelSerializer):
@@ -57,7 +125,7 @@ class ResponseAnswerSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'question_id', 'question_label', 'question_type',
             'question_deleted', 'question_options', 'question_config',
-            'value', 'values', 'display_value', 'created_at'
+            'value', 'values', 'display_value', 'display_label', 'created_at'
         ]
         read_only_fields = ['id', 'created_at']
     
@@ -78,8 +146,45 @@ class ResponseAnswerSerializer(serializers.ModelSerializer):
         return obj.question is None
     
     def get_question_options(self, obj):
-        """Get options for choice-type questions (for editing)."""
-        if obj.question and hasattr(obj.question, 'options'):
+        """Get options for choice-type questions (for editing and display)."""
+        import logging
+        logger = logging.getLogger(__name__)
+        
+        if not obj.question:
+            return []
+        
+        # For dropdown_dynamic and dropdown_cascade, fetch from datasource
+        if obj.question.type in ['dropdown_dynamic', 'dropdown_cascade']:
+            try:
+                from apps.datasources.models import DataSource
+                from apps.datasources.engine import DataSourceEngine
+                
+                datasource_id = obj.question.datasource_id
+                
+                if datasource_id:
+                    datasource = DataSource.objects.get(id=datasource_id, is_active=True)
+                    
+                    # Use DataSourceEngine to fetch data (already formatted with 'value' and 'label' keys)
+                    engine = DataSourceEngine(datasource)
+                    results = engine.fetch_options()
+                    
+                    # Convert to frontend format (results already have 'value' and 'label')
+                    options = []
+                    for option in results:
+                        options.append({
+                            'id': None,
+                            'label': option.get('label', ''),
+                            'value': option.get('value', ''),
+                            'image_url': None
+                        })
+                    
+                    return options
+            except Exception as e:
+                logger.error(f"Error fetching options from datasource for question {obj.question.id}: {e}")
+                # Fall through to return static options or empty
+        
+        # For static option questions, return QuestionOption records
+        if hasattr(obj.question, 'options'):
             return [
                 {
                     'id': opt.id, 
@@ -540,12 +645,32 @@ class FormResponseSubmitSerializer(serializers.Serializer):
             )
         
         # Create answers
+        questions_cache = {}
         for answer_data in answers_data:
+            question_id = answer_data['question_id']
+            value = answer_data.get('value', '')
+            values = answer_data.get('values', [])
+            
+            # Fetch question if not cached
+            if question_id not in questions_cache:
+                try:
+                    questions_cache[question_id] = Question.objects.get(id=question_id)
+                except Question.DoesNotExist:
+                    questions_cache[question_id] = None
+            
+            question = questions_cache[question_id]
+            display_label = ''
+            
+            # Get display label for single-value select questions
+            if question and value:
+                display_label = get_display_label_for_submission(question, value) or ''
+            
             ResponseAnswer.objects.create(
                 response=response,
-                question_id=answer_data['question_id'],
-                value=answer_data.get('value', ''),
-                values=answer_data.get('values', [])
+                question_id=question_id,
+                value=value,
+                values=values,
+                display_label=display_label
             )
         
         return response
@@ -645,13 +770,33 @@ class FormResponseDraftSerializer(serializers.Serializer):
             )
         
         # Update answers (upsert)
+        questions_cache = {}
         for answer_data in answers_data:
+            question_id = answer_data['question_id']
+            value = answer_data.get('value', '')
+            values = answer_data.get('values', [])
+            
+            # Fetch question if not cached
+            if question_id not in questions_cache:
+                try:
+                    questions_cache[question_id] = Question.objects.get(id=question_id)
+                except Question.DoesNotExist:
+                    questions_cache[question_id] = None
+            
+            question = questions_cache[question_id]
+            display_label = ''
+            
+            # Get display label for single-value select questions
+            if question and value:
+                display_label = get_display_label_for_submission(question, value) or ''
+            
             ResponseAnswer.objects.update_or_create(
                 response=response,
-                question_id=answer_data['question_id'],
+                question_id=question_id,
                 defaults={
-                    'value': answer_data.get('value', ''),
-                    'values': answer_data.get('values', [])
+                    'value': value,
+                    'values': values,
+                    'display_label': display_label
                 }
             )
         

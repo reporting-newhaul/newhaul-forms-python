@@ -1,7 +1,8 @@
 # =============================================================================
 # Form Builder - Production Dockerfile
-# Updated: 2025-12-07
+# Updated: 2026-01-12
 # Description: Multi-stage build for optimized production container
+# Changes: Removed redundant gunicorn installation (already in requirements.txt)
 # =============================================================================
 
 # Stage 1: Build stage
@@ -23,8 +24,7 @@ ENV PATH="/opt/venv/bin:$PATH"
 # Install Python dependencies
 COPY backend/requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r requirements.txt && \
-    pip install --no-cache-dir gunicorn mysqlclient
+    pip install --no-cache-dir -r requirements.txt
 
 # Stage 2: Production stage
 FROM python:3.12-slim as production

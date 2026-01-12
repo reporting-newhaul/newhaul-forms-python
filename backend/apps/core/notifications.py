@@ -10,6 +10,13 @@
 # - File attachment support for uploaded files
 # - Conditional blocks within email content (Gravity Forms-style)
 # Changes:
+# - Use stored display_label for email notifications instead of datasource lookup (2026-01-11)
+#   * _format_answer_value now queries ResponseAnswer.display_label first
+#   * Falls back to get_option_label only for old data
+#   * Prevents missing labels when datasource filters hide historical values
+# - Show both value and label for select-type questions (2026-01-11)
+#   * Dropdown/radio/checkbox now display "label" or "value (label)" format
+#   * Prevents confusion when values are numeric IDs
 # - Added conditional block support for dynamic email content (2026-01-11)
 #   * Syntax: [if field:123 is "value"]content[/if]
 #   * Supports: is, isnot, contains, not_contains, greater_than, less_than, starts_with, ends_with
@@ -62,6 +69,87 @@ from django.utils import timezone
 from .email import send_template_email, send_email
 
 logger = logging.getLogger(__name__)
+
+
+def get_option_label(question, value: str) -> str:
+    """
+    Get the display label for a question option value.
+    
+    For select-type questions (dropdown, radio, checkbox, image_choice),
+    this maps the stored value to its display label.
+    For dropdown_dynamic, queries the datasource to get the label.
+    
+    @param question: Question instance
+    @param value: The stored value
+    @return: Formatted string like "label" or "value (label)"
+    """
+    if not question:
+        return str(value)
+    
+    # Only process select-type questions
+    select_types = ['dropdown', 'dropdown_dynamic', 'dropdown_cascade', 'radio', 'checkbox', 'image_choice']
+    if question.type not in select_types:
+        return str(value)
+    
+    # For dropdown_dynamic and dropdown_cascade, try to fetch from datasource
+    if question.type in ['dropdown_dynamic', 'dropdown_cascade']:
+        try:
+            from apps.datasources.connection_manager import get_connection_manager
+            from apps.datasources.models import DataSource
+            from apps.datasources.engine import DataSourceEngine
+            
+            # Get datasource_id from question
+            datasource_id = question.datasource_id
+            
+            if datasource_id:
+                datasource = DataSource.objects.get(id=datasource_id, is_active=True)
+                
+                # Use DataSourceEngine to fetch data (already formatted with 'value' and 'label' keys)
+                engine = DataSourceEngine(datasource)
+                results = engine.fetch_options()
+                
+                # Find the option with matching value
+                value_str = str(value).strip()
+                for option in results:
+                    option_value = str(option.get('value', '')).strip()
+                    
+                    if option_value == value_str:
+                        option_label = str(option.get('label', ''))
+                        if option_label and option_label != option_value:
+                            # Return label with value in italics brackets
+                            return f"{option_label} <em>({option_value})</em>"
+                        return option_value
+                
+                # No match found - return value as-is
+                return str(value)
+            else:
+                return str(value)
+        except Exception as e:
+            logger.error(f"Error fetching label from datasource for question {question.id}: {e}")
+            # Fall through to check static options or return value
+    
+    # Get static options for this question
+    try:
+        from apps.forms.models import QuestionOption
+        options = QuestionOption.objects.filter(question=question)
+        
+        # Build value -> label map
+        option_map = {opt.value: opt.label for opt in options}
+        
+        # Find matching label
+        if value in option_map:
+            label = option_map[value]
+            # If label exists and is different from value, show label with value in brackets
+            if label and label != value:
+                return f"{label} <em>({value})</em>"
+            # If label is empty or same as value, just return value
+            return str(value)
+        else:
+            # Value not in options - return as-is
+            return str(value)
+    except Exception as e:
+        logger.warning(f"Failed to get option label for question {question.id}: {e}")
+        return str(value)
 
 
 class ConditionalBlockProcessor:
@@ -530,7 +618,7 @@ class MergeTagProcessor:
             except Exception:
                 return str(value) if value else '<em>No answer provided</em>'
         
-        # Checkbox - format as bullet list
+        # Checkbox - format as bullet list with labels
         if q_type == 'checkbox':
             try:
                 checkbox_data = value
@@ -541,7 +629,12 @@ class MergeTagProcessor:
                         checkbox_data = [value] if value else None
                 
                 if checkbox_data and isinstance(checkbox_data, list):
-                    return '<br>'.join([f'• {v}' for v in checkbox_data])
+                    # Get labels for each value
+                    formatted_items = []
+                    for v in checkbox_data:
+                        label = get_option_label(question, str(v))
+                        formatted_items.append(f'• {label}')
+                    return '<br>'.join(formatted_items)
                 elif checkbox_data:
                     return str(checkbox_data)
                 return '<em>No selections made</em>'
@@ -554,10 +647,20 @@ class MergeTagProcessor:
                 return str(value)
             return '<em>No rating provided</em>'
         
-        # Dropdown, radio - show selection
-        if q_type in ['dropdown', 'dropdown_dynamic', 'radio']:
+        # Dropdown, radio, image_choice - show selection with label
+        if q_type in ['dropdown', 'dropdown_dynamic', 'radio', 'image_choice']:
             if value:
-                return str(value)
+                # Try to get the stored display_label from ResponseAnswer
+                try:
+                    answer_obj = self.response.answers.filter(question_id=question.id).first()
+                    if answer_obj and answer_obj.display_label:
+                        return f"{answer_obj.display_label} <em>({value})</em>"
+                except Exception as e:
+                    logger.error(f"Error getting stored label for question {question.id}: {e}")
+                
+                # Fallback: lookup label (for old data before this feature)
+                label = get_option_label(question, str(value))
+                return label
             return '<em>No selection</em>'
         
         # Date/Time - format nicely

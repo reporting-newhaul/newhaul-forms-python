@@ -1,8 +1,12 @@
 # =============================================================================
 # Form Builder - Form Views
 # Created: 2025-12-07
-# Updated: 2026-01-08
+# Updated: 2026-01-12
 # Changes:
+# - Added comprehensive debug logging for question updates (2026-01-12)
+#   * Logs received request data including config and datasource_column
+#   * Logs saved question config after database update
+#   * Helps diagnose datasource column save issues
 # - Added import/export functionality for forms with full data (2026-01-08)
 # - Added BuilderMediaUploadView for image/video uploads in form builder with image resizing
 # - Added deadlock retry logic to reorder endpoints with select_for_update() and exponential backoff
@@ -767,7 +771,12 @@ class QuestionViewSet(SuccessResponseMixin, OrderingMixin, viewsets.ModelViewSet
     
     def update(self, request, pk=None, form_pk=None, section_pk=None, partial=False):
         """Update a question."""
+        import logging
+        logger = logging.getLogger(__name__)
         question = self.get_object()
+        logger.info(f"🔄 [Question Update] Q{pk} - Received data: {request.data}")
+        logger.info(f"🔍 [Question Update] Q{pk} - Config in request: {request.data.get('config', {})}")
+        logger.info(f"🔍 [Question Update] Q{pk} - datasource_column: {request.data.get('config', {}).get('datasource_column')}")
         serializer = self.get_serializer(question, data=request.data, partial=partial)
         serializer.is_valid(raise_exception=True)
         
@@ -780,6 +789,8 @@ class QuestionViewSet(SuccessResponseMixin, OrderingMixin, viewsets.ModelViewSet
         
         # Refresh from DB to get updated data
         question.refresh_from_db()
+        logger.info(f"✅ [Question Update] Q{pk} - After save config: {question.config}")
+        logger.info(f"✅ [Question Update] Q{pk} - After save datasource_column: {question.config.get('datasource_column')}")
         
         return self.success_response(
             data=QuestionSerializer(question).data,

@@ -171,7 +171,7 @@ STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
 # Media / File Uploads
 # =============================================================================
 
-MEDIA_URL = '/uploads/'
+MEDIA_URL = config('MEDIA_URL', default='/media/')
 MEDIA_ROOT = config('UPLOAD_DIR', default=str(BASE_DIR / 'uploads'))
 MAX_FILE_SIZE = config('MAX_FILE_SIZE', default=5242880, cast=int)  # 5MB
 ALLOWED_FILE_EXTENSIONS = config(

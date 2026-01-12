@@ -2,7 +2,7 @@
 # Form Builder - Docker Compose (Production)
 # Updated: 2026-01-12
 # Description: Production deployment for QNAP NAS with bind mounts to /share/docker/form-builder/
-# Changes: Using bind mounts to /share/docker/form-builder/ for persistent storage on QNAP
+# Changes: v1.17 - Added section ID mapping for logic rules to fix foreign key constraint errors
 # =============================================================================
 
 services:
@@ -13,8 +13,7 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    image: cfardella/form-builder:v1.13
-    pull_policy: never
+    image: cfardella/form-builder:v1.20
     container_name: form-builder
     restart: unless-stopped
     network_mode: host  # CRITICAL for QNAP → on-prem DB access
@@ -91,7 +90,6 @@ services:
   # ==========================================================================
   nginx:
     image: nginx:1.25-alpine
-    pull_policy: never
     container_name: formbuilder-nginx
     restart: unless-stopped
     network_mode: host  # CRITICAL for QNAP → same network as app
@@ -117,7 +115,6 @@ services:
   # ==========================================================================
   redis:
     image: redis:7-alpine
-    pull_policy: never
     container_name: formbuilder-redis
     restart: unless-stopped
     command: redis-server --appendonly yes

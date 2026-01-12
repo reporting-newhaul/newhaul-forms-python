@@ -1,9 +1,10 @@
 # =============================================================================
 # Form Builder - Import/Export API
 # Created: 2026-01-08
-# Updated: 2026-01-08
+# Updated: 2026-01-12
 # Description: API endpoints for form import/export functionality
 # Changes:
+# - Fixed LogicRule import/export to use correct field structure: action (not actions), target_question_id, target_section_id (2026-01-12)
 # - Added export options for confirmations and database actions (2026-01-08)
 # - Supports exporting: structure, logic, notifications, webhooks, confirmations, database actions
 # - Imports with ID remapping for logic rules
@@ -204,6 +205,7 @@ class FormImportExportMixin:
         # Export sections and questions
         for section in form.sections.all().order_by('order_index'):
             section_data = {
+                'id': section.id,  # Include ID for remapping logic rules
                 'title': section.title,
                 'description': section.description,
                 'mode': section.mode,
@@ -223,6 +225,7 @@ class FormImportExportMixin:
                     })
                 
                 question_data = {
+                    'id': question.id,  # Include ID for remapping logic rules
                     'type': question.type,
                     'label': question.label,
                     'description': question.description,
@@ -241,9 +244,14 @@ class FormImportExportMixin:
         if include_logic:
             for rule in form.logic_rules.all():
                 rule_data = {
-                    'rule_type': rule.rule_type,
+                    'name': rule.name,
+                    'priority': rule.priority,
+                    'combinator': rule.combinator,
                     'conditions': rule.conditions,
-                    'actions': rule.actions,
+                    'action': rule.action,
+                    'target_question_id': rule.target_question_id,
+                    'target_section_id': rule.target_section_id,
+                    'action_value': rule.action_value,
                     'is_active': rule.is_active
                 }
                 form_data['logic_rules'].append(rule_data)
@@ -317,6 +325,7 @@ class FormImportExportMixin:
         
         # Import sections and questions
         question_id_map = {}  # Map old question IDs to new ones
+        section_id_map = {}  # Map old section IDs to new ones
         
         for section_data in form_data.get('sections', []):
             section = FormSection.objects.create(
@@ -326,6 +335,10 @@ class FormImportExportMixin:
                 mode=section_data.get('mode', 'traditional'),
                 order_index=section_data['order_index']
             )
+            
+            # Store section mapping for logic rules
+            if 'id' in section_data:
+                section_id_map[section_data['id']] = section.id
             
             for question_data in section_data.get('questions', []):
                 question = Question.objects.create(
@@ -354,14 +367,39 @@ class FormImportExportMixin:
                 if 'id' in question_data:
                     question_id_map[question_data['id']] = question.id
         
-        # Import logic rules (update question IDs if not preserving)
+        # Import logic rules (update question and section IDs if not preserving)
+        valid_question_ids = set(question_id_map.values())
+        valid_section_ids = set(section_id_map.values())
+        
         if not preserve_ids:
             for rule_data in form_data.get('logic_rules', []):
-                # Update question IDs in conditions and actions
-                updated_rule_data = self._update_question_ids(rule_data, question_id_map)
+                # Update question and section IDs
+                updated_rule_data = self._update_rule_ids(rule_data, question_id_map, section_id_map)
+                
+                # Validate target_question_id exists after remapping
+                if updated_rule_data.get('target_question_id'):
+                    if updated_rule_data['target_question_id'] not in valid_question_ids:
+                        logger.warning(f"Skipping logic rule '{updated_rule_data.get('name', 'unnamed')}' - target_question_id not found after remapping")
+                        continue
+                else:
+                    updated_rule_data.pop('target_question_id', None)
+                
+                # Validate target_section_id exists after remapping
+                if updated_rule_data.get('target_section_id'):
+                    if updated_rule_data['target_section_id'] not in valid_section_ids:
+                        logger.warning(f"Skipping logic rule '{updated_rule_data.get('name', 'unnamed')}' - target_section_id not found after remapping")
+                        continue
+                else:
+                    updated_rule_data.pop('target_section_id', None)
+                    
                 form.logic_rules.create(**updated_rule_data)
         else:
             for rule_data in form_data.get('logic_rules', []):
+                # Clean up None values for ForeignKey fields
+                if rule_data.get('target_question_id') is None:
+                    rule_data.pop('target_question_id', None)
+                if rule_data.get('target_section_id') is None:
+                    rule_data.pop('target_section_id', None)
                 form.logic_rules.create(**rule_data)
         
         # Notifications and confirmations are already in the form's JSONFields (notification_config, confirmation_config)
@@ -396,12 +434,13 @@ class FormImportExportMixin:
         
         return form
     
-    def _update_question_ids(self, rule_data, question_id_map):
+    def _update_rule_ids(self, rule_data, question_id_map, section_id_map):
         """
-        Update question IDs in logic rules based on mapping.
+        Update question and section IDs in logic rules based on mapping.
         
-        @param rule_data: Rule data with old question IDs
-        @param question_id_map: Mapping of old IDs to new IDs
+        @param rule_data: Rule data with old IDs
+        @param question_id_map: Mapping of old question IDs to new IDs
+        @param section_id_map: Mapping of old section IDs to new IDs
         @return: Updated rule data
         """
         # Deep copy to avoid modifying original
@@ -410,16 +449,30 @@ class FormImportExportMixin:
         
         # Update question IDs in conditions
         if 'conditions' in updated_data:
+            valid_conditions = []
             for condition in updated_data['conditions']:
                 if 'question_id' in condition:
                     old_id = condition['question_id']
-                    condition['question_id'] = question_id_map.get(old_id, old_id)
+                    # Only remap if the old ID exists in our map
+                    new_id = question_id_map.get(old_id)
+                    if new_id:
+                        condition['question_id'] = new_id
+                        valid_conditions.append(condition)
+                    # Skip conditions with unmapped question_ids
+                else:
+                    valid_conditions.append(condition)
+            updated_data['conditions'] = valid_conditions
         
-        # Update question IDs in actions
-        if 'actions' in updated_data:
-            for action in updated_data['actions']:
-                if 'target_question_id' in action:
-                    old_id = action['target_question_id']
-                    action['target_question_id'] = question_id_map.get(old_id, old_id)
+        # Update target_question_id in rule
+        if 'target_question_id' in updated_data and updated_data['target_question_id']:
+            old_id = updated_data['target_question_id']
+            # Only remap if the old ID exists in our map, otherwise return None
+            updated_data['target_question_id'] = question_id_map.get(old_id, None)
+        
+        # Update target_section_id in rule
+        if 'target_section_id' in updated_data and updated_data['target_section_id']:
+            old_id = updated_data['target_section_id']
+            # Only remap if the old ID exists in our map, otherwise return None
+            updated_data['target_section_id'] = section_id_map.get(old_id, None)
         
         return updated_data

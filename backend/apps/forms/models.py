@@ -1,9 +1,10 @@
 # =============================================================================
 # Form Builder - Form Models
 # Created: 2025-12-07
-# Updated: 2025-12-29
+# Updated: 2026-01-12
 # Description: Models for forms, sections, questions, options, shares, versions
 # Changes: 
+# - CRITICAL: Changed Form.owner on_delete from CASCADE to SET_NULL to preserve forms when user is deleted (2026-01-12)
 # - Added confirmation_config JSONField for submission confirmations (2025-12-29)
 # - Added settings JSONField for form-level settings like default email config (2025-12-29)
 # - Added notification_config JSONField for email notification settings (2025-12-29)
@@ -112,9 +113,11 @@ class Form(TimeStampedModel):
     
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name='forms',
-        help_text='User who owns this form'
+        help_text='User who owns this form (null if user deleted)'
     )
     title = models.CharField(
         max_length=255,

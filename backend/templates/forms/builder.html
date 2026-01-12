@@ -1,8 +1,22 @@
 <!-- =============================================================================
      Form Builder - Main Builder Interface
      Created: 2025-12-07
-     Updated: 2026-01-11
+     Updated: 2026-01-12
      Changes:
+     - FIXED: text_short parent_question_id changes not saving (2026-01-12)
+       * Root cause: text_short "Filter by Question" @change handler was missing markQuestionDirty() call
+       * Dynamic dropdown had: @change="markQuestionDirty(selectedQuestion); saveForm()"
+       * Text_short had: @change="saveForm()" ← MISSING markQuestionDirty()
+       * Fixed: Added markQuestionDirty() call to text_short parent_question_id dropdown
+       * Added debug logging to track parent_question_id changes
+       * Now all parent_question_id changes properly mark question as dirty and save
+     - Added comprehensive debugging for datasource column changes (2026-01-12)
+       * Added debug logging when datasource_column select changes
+       * Enhanced markQuestionDirty() to log full question state and config
+       * Added dirty set tracking before/after markQuestionDirty() calls
+       * Added dirty questions logging at saveForm() start
+       * Added detailed dirty check logging in saveQuestions() filter
+       * Helps diagnose why datasource column changes aren't being saved
      - Fixed conditional block builder field dropdown order (2026-01-11)
        * Added getOrderedFieldsForConditions() helper function
        * Fields now display in same order as form builder (sorted by section order_index, then question order_index)
@@ -1987,7 +2001,7 @@
                                             }
                                         }
                                     })()"
-                                    @change="saveForm()"
+                                    @change="console.log('🔄 [Parent Change] parent_question_id changed to:', selectedQuestion.config.parent_question_id, 'Q:', selectedQuestion.id || selectedQuestion._tempId); markQuestionDirty(selectedQuestion); console.log('📋 [Dirty Set] After marking:', Array.from(dirtyQuestions)); saveForm()"
                                     class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500">
                                 <option value="">No filtering (show all results)</option>
                                 <template x-for="q in getParentableQuestions()" :key="q.id || q._tempId">
@@ -2100,7 +2114,7 @@
                                 <!-- Column selector -->
                                 <div x-show="!loadingColumns && availableColumns.length > 0">
                                     <select x-model="selectedQuestion.config.datasource_column" 
-                                            @change="markQuestionDirty(selectedQuestion); saveForm()"
+                                            @change="console.log('🔄 [Column Change] datasource_column changed to:', selectedQuestion.config.datasource_column, 'Q:', selectedQuestion.id || selectedQuestion._tempId); markQuestionDirty(selectedQuestion); console.log('📋 [Dirty Set] After marking:', Array.from(dirtyQuestions)); saveForm()"
                                             class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500">
                                         <option value="">Select a column...</option>
                                         <template x-for="col in availableColumns" :key="col">
@@ -7119,8 +7133,18 @@ function formBuilder(formId) {
         markQuestionDirty(question) {
             const questionId = question.id || question._tempId;
             if (questionId) {
+                console.log(`🔧 [Dirty Tracking] Marking Q${questionId} as dirty. Question:`, {
+                    id: question.id,
+                    _tempId: question._tempId,
+                    type: question.type,
+                    label: question.label,
+                    datasource_column: question.config?.datasource_column,
+                    config: question.config
+                });
                 this.dirtyQuestions.add(questionId);
-                console.log(`🔧 [Dirty Tracking] Marked Q${questionId} as dirty. Total dirty: ${this.dirtyQuestions.size}`);
+                console.log(`📋 [Dirty Set] After add - dirtyQuestions:`, Array.from(this.dirtyQuestions));
+            } else {
+                console.error('❌ [Dirty Tracking] Cannot mark question - no ID!', question);
             }
         },
         
@@ -7160,6 +7184,7 @@ function formBuilder(formId) {
             const startTime = performance.now();
             console.log('\n⏱️ [Performance] ═══════════════════════════════════════');
             console.log('⏱️ [Performance] saveForm() START at', new Date().toISOString());
+            console.log('📋 [Save Start] dirtyQuestions at save start:', Array.from(this.dirtyQuestions));
             
             // Prevent concurrent saves to avoid race conditions
             if (this._isSaving) {
@@ -7632,9 +7657,14 @@ function formBuilder(formId) {
             }
                 
             // Filter existing questions to only those that are dirty (modified)
+            console.log(`🔍 [Dirty Check] dirtyQuestions Set before filtering:`, Array.from(this.dirtyQuestions));
+            console.log(`🔍 [Dirty Check] existingQuestions IDs:`, existingQuestions.map(q => q.id || q._tempId));
+            
             const dirtyExistingQuestions = existingQuestions.filter(q => {
                 const questionId = q.id || q._tempId;
-                return this.dirtyQuestions.has(questionId);
+                const isDirty = this.dirtyQuestions.has(questionId);
+                console.log(`🔍 [Dirty Check] Q${questionId}: isDirty=${isDirty}, config.datasource_column=${q.config?.datasource_column}`);
+                return isDirty;
             });
             
             // Update existing questions (without order_index)

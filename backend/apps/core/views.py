@@ -1,7 +1,9 @@
 # =============================================================================
 # Form Builder - Core Views
 # Created: 2025-12-07
+# Updated: 2026-01-13
 # Description: Core views including health check endpoint
+# Changes: Disabled throttling for health check endpoint to prevent 429 errors
 # =============================================================================
 """
 Core views for the Form Builder application.
@@ -30,6 +32,7 @@ class HealthCheckView(APIView):
     
     permission_classes = [AllowAny]
     authentication_classes = []
+    throttle_classes = []  # No throttling for health checks
     
     def get(self, request):
         """

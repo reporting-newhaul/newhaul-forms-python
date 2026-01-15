@@ -1,5 +1,5 @@
 # Webhooks
-<!-- Updated: 2026-01-11 -->
+<!-- Updated: 2026-01-15 -->
 
 Send HTTP POST requests to external URLs when form events occur.
 
@@ -10,6 +10,7 @@ Send HTTP POST requests to external URLs when form events occur.
 | Feature | Details |
 |---------|---------|
 | **Events** | submission, update, delete |
+| **Conditional Execution** | Trigger webhooks based on form field values |
 | **Security** | HMAC-SHA256 signatures |
 | **Retry** | Exponential backoff (1, 2, 4, 8, 16 min) |
 | **Logs** | Full delivery audit trail |
@@ -24,7 +25,105 @@ Send HTTP POST requests to external URLs when form events occur.
 2. **Select Events** (submission, update, delete)
 3. **Secret Key** (optional) - for HMAC signature verification
 4. **Max Retries** (0-10, default: 5)
-5. **Save**
+5. **Execution Conditions** (optional) - Set conditions for when to trigger
+6. **Save**
+
+---
+
+## Conditional Execution
+
+**NEW:** 2026-01-15
+
+Webhooks can be configured to trigger only when specific conditions are met.
+
+### Always Trigger (Default)
+
+By default, webhooks trigger for all events with no conditions:
+
+```json
+{
+  "execution_conditions": [],
+  "condition_logic": "AND"
+}
+```
+
+### Conditional Triggering
+
+Add conditions to control when webhooks fire:
+
+```json
+{
+  "name": "Premium Plan Webhook",
+  "url": "https://api.example.com/premium",
+  "events": ["submission"],
+  "execution_conditions": [
+    {
+      "form_field": "plan",
+      "operator": "equals",
+      "value": "premium"
+    }
+  ],
+  "condition_logic": "AND"
+}
+```
+
+**Result:** Webhook only triggers when `plan` field equals "premium"
+
+### Multiple Conditions
+
+**AND Logic** (all conditions must be true):
+
+```json
+{
+  "execution_conditions": [
+    {"form_field": "plan", "operator": "equals", "value": "premium"},
+    {"form_field": "age", "operator": "greater_or_equal", "value": 18}
+  ],
+  "condition_logic": "AND"
+}
+```
+
+**OR Logic** (any condition must be true):
+
+```json
+{
+  "execution_conditions": [
+    {"form_field": "plan", "operator": "equals", "value": "premium"},
+    {"form_field": "plan", "operator": "equals", "value": "enterprise"}
+  ],
+  "condition_logic": "OR"
+}
+```
+
+### Available Operators
+
+| Category | Operators |
+|----------|-----------|
+| **Equality** | equals, not_equals |
+| **String** | contains, not_contains, starts_with, ends_with |
+| **Empty** | is_empty, is_not_empty |
+| **Numeric** | greater_than, less_than, greater_or_equal, less_or_equal |
+| **Lists** | in_list, not_in_list |
+| **Advanced** | regex_match |
+
+### Use Cases
+
+| Scenario | Configuration |
+|----------|---------------|
+| **Premium users only** | `plan equals "premium"` |
+| **Email notifications for specific domains** | `email ends_with "@company.com"` |
+| **High-value orders** | `total greater_than 1000` |
+| **Required field filled** | `consent is_not_empty` |
+| **Multiple plans** | `plan in_list ["premium", "enterprise"]` OR logic |
+
+### Condition Evaluation
+
+1. Form submitted
+2. For each webhook:
+   - Check if event matches
+   - Evaluate execution conditions
+   - If all pass → Trigger webhook
+   - If any fail → Skip webhook (logged)
 
 ---
 

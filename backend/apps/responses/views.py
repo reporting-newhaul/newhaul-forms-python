@@ -246,9 +246,12 @@ def execute_database_actions(form, form_response):
         action = assignment.database_action
         start_time = time.time()
         
+        logger.info(f"📊 [DB-ACTION] Executing action '{action.name}' (ID: {action.id}) for form '{form.title}'")
+        
         try:
             # Check if datasource exists
             if not action.datasource:
+                logger.warning(f"⚠️ [DB-ACTION] Action '{action.name}' failed: No database connection configured")
                 DatabaseActionLog.objects.create(
                     form_database_action=assignment,
                     form_response=form_response,
@@ -258,6 +261,49 @@ def execute_database_actions(form, form_response):
                     original_data=form_data
                 )
                 continue
+            
+            # Check execution conditions (form-specific)
+            if assignment.execution_conditions:
+                logger.info(f"🔍 [DB-ACTION] Evaluating {len(assignment.execution_conditions)} condition(s) with logic: {assignment.condition_logic}")
+                from apps.database_actions.conditions import evaluate_conditions, ConditionError
+                try:
+                    conditions_result = evaluate_conditions(
+                        assignment.execution_conditions,
+                        form_data,
+                        assignment.condition_logic
+                    )
+                    
+                    logger.info(f"🔍 [DB-ACTION] Condition result: {conditions_result['result']}")
+                    logger.info(f"🔍 [DB-ACTION] Condition details: {conditions_result.get('details', [])}")
+                    
+                    if not conditions_result['result']:
+                        logger.info(f"⏭️ [DB-ACTION] Action '{action.name}' SKIPPED: Conditions not met")
+                        DatabaseActionLog.objects.create(
+                            form_database_action=assignment,
+                            form_response=form_response,
+                            status='skipped',
+                            conditions_met=False,
+                            condition_results=conditions_result,
+                            error_message="Execution conditions not met",
+                            execution_time_ms=int((time.time() - start_time) * 1000),
+                            original_data=form_data
+                        )
+                        continue
+                    else:
+                        logger.info(f"✅ [DB-ACTION] Conditions met, proceeding with execution")
+                except ConditionError as e:
+                    logger.error(f"❌ [DB-ACTION] Condition evaluation error: {e}")
+                    DatabaseActionLog.objects.create(
+                        form_database_action=assignment,
+                        form_response=form_response,
+                        status='failed',
+                        error_message=f"Condition evaluation error: {e}",
+                        execution_time_ms=int((time.time() - start_time) * 1000),
+                        original_data=form_data
+                    )
+                    continue
+            else:
+                logger.info(f"ℹ️ [DB-ACTION] No conditions set, executing unconditionally")
             
             # Prepare data mapping
             mapped_data = {}
@@ -292,6 +338,7 @@ def execute_database_actions(form, form_response):
             # Build SQL query
             if action.operation_type == 'INSERT':
                 if not mapped_data:
+                    logger.warning(f"⚠️ [DB-ACTION] Action '{action.name}' failed: No data to insert (all fields empty/skipped)")
                     DatabaseActionLog.objects.create(
                         form_database_action=assignment,
                         form_response=form_response,
@@ -302,6 +349,8 @@ def execute_database_actions(form, form_response):
                     )
                     continue
                 
+                logger.info(f"💾 [DB-ACTION] INSERT operation: {len(mapped_data)} field(s) mapped")
+                
                 columns = ', '.join(mapped_data.keys())
                 placeholders = ', '.join(['%s'] * len(mapped_data))
                 sql = f"INSERT INTO {action.target_table} ({columns}) VALUES ({placeholders})"
@@ -309,6 +358,7 @@ def execute_database_actions(form, form_response):
                 
             elif action.operation_type == 'UPDATE':
                 if not mapped_data:
+                    logger.warning(f"⚠️ [DB-ACTION] Action '{action.name}' failed: No data to update (all fields empty/skipped)")
                     DatabaseActionLog.objects.create(
                         form_database_action=assignment,
                         form_response=form_response,
@@ -320,6 +370,7 @@ def execute_database_actions(form, form_response):
                     continue
                 
                 if not where_data:
+                    logger.warning(f"⚠️ [DB-ACTION] Action '{action.name}' failed: WHERE conditions required for UPDATE but none provided")
                     DatabaseActionLog.objects.create(
                         form_database_action=assignment,
                         form_response=form_response,
@@ -330,12 +381,15 @@ def execute_database_actions(form, form_response):
                     )
                     continue
                 
+                logger.info(f"💾 [DB-ACTION] UPDATE operation: {len(mapped_data)} field(s) to update, {len(where_data)} WHERE condition(s)")
+                
                 set_clause = ', '.join([f"{col} = %s" for col in mapped_data.keys()])
                 where_clause = ' AND '.join([f"{col} {data['operator']} %s" for col, data in where_data.items()])
                 sql = f"UPDATE {action.target_table} SET {set_clause} WHERE {where_clause}"
                 params = list(mapped_data.values()) + [data['value'] for data in where_data.values()]
             
             else:
+                logger.warning(f"⚠️ [DB-ACTION] Action '{action.name}' failed: Operation type '{action.operation_type}' not yet implemented")
                 DatabaseActionLog.objects.create(
                     form_database_action=assignment,
                     form_response=form_response,
@@ -358,19 +412,28 @@ def execute_database_actions(form, form_response):
                     cursor.close()
                     
                     # Log success
+                    exec_time = int((time.time() - start_time) * 1000)
+                    logger.info(f"✅ [DB-ACTION] Action '{action.name}' SUCCESS: {rows_affected} row(s) affected in {exec_time}ms")
+                    logger.info(f"📝 [DB-ACTION] SQL: {sql}")
+                    
                     DatabaseActionLog.objects.create(
                         form_database_action=assignment,
                         form_response=form_response,
                         status='success',
                         sql_generated=sql,
                         rows_affected=rows_affected,
-                        execution_time_ms=int((time.time() - start_time) * 1000),
+                        execution_time_ms=exec_time,
                         original_data=form_data,
                         transformed_data=mapped_data
                     )
                 
             except Exception as db_error:
                 import traceback
+                exec_time = int((time.time() - start_time) * 1000)
+                logger.error(f"❌ [DB-ACTION] Action '{action.name}' FAILED: {str(db_error)}")
+                logger.error(f"📝 [DB-ACTION] SQL: {sql}")
+                logger.error(f"📝 [DB-ACTION] Params: {params}")
+                
                 DatabaseActionLog.objects.create(
                     form_database_action=assignment,
                     form_response=form_response,
@@ -378,14 +441,15 @@ def execute_database_actions(form, form_response):
                     sql_generated=sql,
                     error_message=str(db_error),
                     error_details=traceback.format_exc(),
-                    execution_time_ms=int((time.time() - start_time) * 1000),
+                    execution_time_ms=exec_time,
                     original_data=form_data,
                     transformed_data=mapped_data
                 )
         
         except Exception as e:
             import traceback
-            logger.error(f"Database action execution error: {e}")
+            logger.error(f"❌ [DB-ACTION] Unexpected error executing action '{action.name}': {e}")
+            logger.error(f"📝 [DB-ACTION] Traceback: {traceback.format_exc()}")
             DatabaseActionLog.objects.create(
                 form_database_action=assignment,
                 form_response=form_response,

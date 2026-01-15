@@ -1,8 +1,17 @@
 <!-- =============================================================================
      Form Builder - Main Builder Interface
      Created: 2025-12-07
-     Updated: 2026-01-12
+     Updated: 2026-01-15
      Changes:
+     - Added execution conditions UI to database actions and webhooks (2026-01-15)
+       * Database actions: Form-specific conditions control when actions execute
+       * Webhooks: Per-webhook conditions control when webhooks trigger
+       * Supports 15+ operators: equals, not_equals, contains, greater_than, etc.
+       * AND/OR logic for multiple conditions
+       * UI allows adding/removing conditions with form field dropdowns
+       * Database action conditions saved per-form assignment (not globally)
+       * Webhook conditions saved per-webhook (already form-specific)
+       * Empty state shows "will always execute/trigger"
      - FIXED: text_short parent_question_id changes not saving (2026-01-12)
        * Root cause: text_short "Filter by Question" @change handler was missing markQuestionDirty() call
        * Dynamic dropdown had: @change="markQuestionDirty(selectedQuestion); saveForm()"
@@ -4783,6 +4792,104 @@
                                     <p class="text-xs text-gray-500 mt-1">Number of retry attempts with exponential backoff (default: 5)</p>
                                 </div>
                                 
+                                <!-- Execution Conditions -->
+                                <div class="border border-blue-200 rounded-lg p-4 bg-blue-50">
+                                    <div class="flex items-center justify-between mb-3">
+                                        <div>
+                                            <h4 class="text-sm font-semibold text-gray-900">Execution Conditions</h4>
+                                            <p class="text-xs text-gray-600 mt-1">Control when this webhook should trigger based on form data</p>
+                                        </div>
+                                        <button @click="if (!editingWebhook.execution_conditions) editingWebhook.execution_conditions = []; editingWebhook.execution_conditions.push({ form_field: '', operator: 'equals', value: '' })"
+                                                class="px-3 py-1.5 text-xs font-medium text-blue-600 bg-blue-100 rounded-lg hover:bg-blue-200">
+                                            + Add Condition
+                                        </button>
+                                    </div>
+                                    
+                                    <!-- Conditions Logic Selector -->
+                                    <div x-show="editingWebhook.execution_conditions && editingWebhook.execution_conditions.length > 1" class="mb-3">
+                                        <label class="block text-xs font-medium text-gray-700 mb-1">Condition Logic</label>
+                                        <select x-model="editingWebhook.condition_logic"
+                                                class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
+                                            <option value="AND">All conditions must match (AND)</option>
+                                            <option value="OR">Any condition can match (OR)</option>
+                                        </select>
+                                    </div>
+                                    
+                                    <!-- Conditions List -->
+                                    <div x-show="editingWebhook.execution_conditions && editingWebhook.execution_conditions.length > 0" class="space-y-3">
+                                        <template x-for="(condition, index) in editingWebhook.execution_conditions" :key="index">
+                                            <div class="bg-white rounded-lg p-3 border border-blue-200">
+                                                <div class="grid grid-cols-12 gap-3 items-start">
+                                                    <!-- Form Field Selector -->
+                                                    <div class="col-span-4">
+                                                        <label class="block text-xs font-medium text-gray-700 mb-1">Form Field</label>
+                                                        <select :value="condition.form_field || ''"
+                                                                @input="condition.form_field = $event.target.value"
+                                                                class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
+                                                            <option value="">-- Select field --</option>
+                                                            <template x-for="field in getFormFields()" :key="field.id">
+                                                                <option :value="field.field_name"
+                                                                        :selected="condition.form_field === field.field_name"
+                                                                        x-text="`${field.label}`"></option>
+                                                            </template>
+                                                        </select>
+                                                    </div>
+                                                    
+                                                    <!-- Operator Selector -->
+                                                    <div class="col-span-3">
+                                                        <label class="block text-xs font-medium text-gray-700 mb-1">Operator</label>
+                                                        <select :value="condition.operator || 'equals'"
+                                                                @input="condition.operator = $event.target.value"
+                                                                class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
+                                                            <option value="equals" :selected="condition.operator === 'equals'">Equals</option>
+                                                            <option value="not_equals" :selected="condition.operator === 'not_equals'">Not Equals</option>
+                                                            <option value="contains" :selected="condition.operator === 'contains'">Contains</option>
+                                                            <option value="not_contains" :selected="condition.operator === 'not_contains'">Not Contains</option>
+                                                            <option value="starts_with" :selected="condition.operator === 'starts_with'">Starts With</option>
+                                                            <option value="ends_with" :selected="condition.operator === 'ends_with'">Ends With</option>
+                                                            <option value="greater_than" :selected="condition.operator === 'greater_than'">Greater Than</option>
+                                                            <option value="less_than" :selected="condition.operator === 'less_than'">Less Than</option>
+                                                            <option value="greater_than_or_equal" :selected="condition.operator === 'greater_than_or_equal'">Greater Than or Equal</option>
+                                                            <option value="less_than_or_equal" :selected="condition.operator === 'less_than_or_equal'">Less Than or Equal</option>
+                                                            <option value="is_empty" :selected="condition.operator === 'is_empty'">Is Empty</option>
+                                                            <option value="is_not_empty" :selected="condition.operator === 'is_not_empty'">Is Not Empty</option>
+                                                            <option value="in_list" :selected="condition.operator === 'in_list'">In List</option>
+                                                            <option value="not_in_list" :selected="condition.operator === 'not_in_list'">Not In List</option>
+                                                            <option value="regex_match" :selected="condition.operator === 'regex_match'">Regex Match</option>
+                                                        </select>
+                                                    </div>
+                                                    
+                                                    <!-- Value Input -->
+                                                    <div class="col-span-4" x-show="!['is_empty', 'is_not_empty'].includes(condition.operator)">
+                                                        <label class="block text-xs font-medium text-gray-700 mb-1">Value</label>
+                                                        <input type="text" 
+                                                               :value="condition.value || ''"
+                                                               @input="condition.value = $event.target.value"
+                                                               class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg"
+                                                               placeholder="Expected value">
+                                                    </div>
+                                                    
+                                                    <!-- Remove Button -->
+                                                    <div class="col-span-1 flex items-end">
+                                                        <button @click="editingWebhook.execution_conditions.splice(index, 1)"
+                                                                class="p-2 text-red-600 hover:bg-red-100 rounded-lg">
+                                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                                                            </svg>
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </template>
+                                    </div>
+                                    
+                                    <!-- Empty State -->
+                                    <div x-show="!editingWebhook.execution_conditions || editingWebhook.execution_conditions.length === 0" 
+                                         class="text-center py-4 text-sm text-gray-500 bg-white rounded-lg border border-dashed border-gray-300">
+                                        No conditions set - webhook will always trigger
+                                    </div>
+                                </div>
+                                
                                 <!-- Active Toggle -->
                                 <div class="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
                                     <div>
@@ -5118,6 +5225,104 @@
                                                     </div>
                                                 </div>
                                             </template>
+                                        </div>
+                                    </div>
+                                    
+                                    <!-- Execution Conditions Section -->
+                                    <div class="mb-6">
+                                        <div class="flex items-center justify-between mb-3">
+                                            <div>
+                                                <h5 class="text-sm font-semibold text-gray-900">Execution Conditions</h5>
+                                                <p class="text-xs text-gray-600 mt-1">Control when this action should run based on form data</p>
+                                            </div>
+                                            <button @click="currentExecutionConditions.push({ form_field: '', operator: 'equals', value: '' })"
+                                                    class="px-3 py-1.5 text-xs font-medium text-primary-600 bg-primary-50 rounded-lg hover:bg-primary-100">
+                                                + Add Condition
+                                            </button>
+                                        </div>
+                                        
+                                        <!-- Conditions Logic Selector (shown only when there are 2+ conditions) -->
+                                        <div x-show="currentExecutionConditions.length > 1" class="mb-3">
+                                            <label class="block text-xs font-medium text-gray-700 mb-1">Condition Logic</label>
+                                            <select x-model="currentConditionLogic"
+                                                    class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
+                                                <option value="AND">All conditions must match (AND)</option>
+                                                <option value="OR">Any condition can match (OR)</option>
+                                            </select>
+                                        </div>
+                                        
+                                        <!-- Conditions List -->
+                                        <div x-show="currentExecutionConditions.length > 0" class="space-y-3">
+                                            <template x-for="(condition, index) in currentExecutionConditions" :key="index">
+                                                <div class="bg-blue-50 rounded-lg p-4 border border-blue-200">
+                                                    <div class="grid grid-cols-12 gap-3 items-start">
+                                                        <!-- Form Field Selector -->
+                                                        <div class="col-span-4">
+                                                            <label class="block text-xs font-medium text-gray-700 mb-1">Form Field</label>
+                                                            <select :value="condition.form_field || ''"
+                                                                    @input="condition.form_field = $event.target.value"
+                                                                    class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
+                                                                <option value="">-- Select field --</option>
+                                                                <template x-for="field in currentMappingFormFields" :key="field.id">
+                                                                    <option :value="field.field_name"
+                                                                            :selected="condition.form_field === field.field_name"
+                                                                            x-text="`${field.label}`"></option>
+                                                                </template>
+                                                            </select>
+                                                        </div>
+                                                        
+                                                        <!-- Operator Selector -->
+                                                        <div class="col-span-3">
+                                                            <label class="block text-xs font-medium text-gray-700 mb-1">Operator</label>
+                                                            <select :value="condition.operator || 'equals'"
+                                                                    @input="condition.operator = $event.target.value"
+                                                                    class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
+                                                                <option value="equals" :selected="condition.operator === 'equals'">Equals</option>
+                                                                <option value="not_equals" :selected="condition.operator === 'not_equals'">Not Equals</option>
+                                                                <option value="contains" :selected="condition.operator === 'contains'">Contains</option>
+                                                                <option value="not_contains" :selected="condition.operator === 'not_contains'">Not Contains</option>
+                                                                <option value="starts_with" :selected="condition.operator === 'starts_with'">Starts With</option>
+                                                                <option value="ends_with" :selected="condition.operator === 'ends_with'">Ends With</option>
+                                                                <option value="greater_than" :selected="condition.operator === 'greater_than'">Greater Than</option>
+                                                                <option value="less_than" :selected="condition.operator === 'less_than'">Less Than</option>
+                                                                <option value="greater_than_or_equal" :selected="condition.operator === 'greater_than_or_equal'">Greater Than or Equal</option>
+                                                                <option value="less_than_or_equal" :selected="condition.operator === 'less_than_or_equal'">Less Than or Equal</option>
+                                                                <option value="is_empty" :selected="condition.operator === 'is_empty'">Is Empty</option>
+                                                                <option value="is_not_empty" :selected="condition.operator === 'is_not_empty'">Is Not Empty</option>
+                                                                <option value="in_list" :selected="condition.operator === 'in_list'">In List</option>
+                                                                <option value="not_in_list" :selected="condition.operator === 'not_in_list'">Not In List</option>
+                                                                <option value="regex_match" :selected="condition.operator === 'regex_match'">Regex Match</option>
+                                                            </select>
+                                                        </div>
+                                                        
+                                                        <!-- Value Input (hidden for is_empty/is_not_empty) -->
+                                                        <div class="col-span-4" x-show="!['is_empty', 'is_not_empty'].includes(condition.operator)">
+                                                            <label class="block text-xs font-medium text-gray-700 mb-1">Value</label>
+                                                            <input type="text" 
+                                                                   :value="condition.value || ''"
+                                                                   @input="condition.value = $event.target.value"
+                                                                   class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg"
+                                                                   placeholder="Expected value">
+                                                        </div>
+                                                        
+                                                        <!-- Remove Button -->
+                                                        <div class="col-span-1 flex items-end">
+                                                            <button @click="currentExecutionConditions.splice(index, 1)"
+                                                                    class="p-2 text-red-600 hover:bg-red-100 rounded-lg">
+                                                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                                                                </svg>
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </template>
+                                        </div>
+                                        
+                                        <!-- Empty State -->
+                                        <div x-show="currentExecutionConditions.length === 0" 
+                                             class="text-center py-6 text-sm text-gray-500 bg-gray-50 rounded-lg border border-dashed border-gray-300">
+                                            No conditions set - action will always execute
                                         </div>
                                     </div>
                                     
@@ -5881,6 +6086,8 @@ function formBuilder(formId) {
         currentMappingFormFields: [],  // Store form fields for mapping UI
         currentFieldMappings: {},
         currentWhereFieldMappings: {},
+        currentExecutionConditions: [],  // Execution conditions for when to run the action
+        currentConditionLogic: 'AND',  // AND or OR for multiple conditions
         
         // Get all form fields for mapping
         getFormFields() {
@@ -8390,7 +8597,9 @@ function formBuilder(formId) {
                 events: ['submission'],
                 is_active: true,
                 headers: {},
-                max_retries: 5
+                max_retries: 5,
+                execution_conditions: [],
+                condition_logic: 'AND'
             };
             this.editingWebhookIndex = -1;
         },
@@ -8403,6 +8612,8 @@ function formBuilder(formId) {
             this.editingWebhookIndex = index;
             this.editingWebhook = JSON.parse(JSON.stringify(this.webhooks[index]));
             this.editingWebhook.events = this.editingWebhook.events || [];
+            this.editingWebhook.execution_conditions = this.editingWebhook.execution_conditions || [];
+            this.editingWebhook.condition_logic = this.editingWebhook.condition_logic || 'AND';
         },
         
         /**
@@ -8739,6 +8950,10 @@ function formBuilder(formId) {
                 });
             }
             
+            // Load existing execution conditions from the assignment (FORM-SPECIFIC)
+            this.currentExecutionConditions = assignment.execution_conditions || [];
+            this.currentConditionLogic = assignment.condition_logic || 'AND';
+            
             // Show modal AFTER data is set, use $nextTick to ensure Alpine.js processes the updates
             await this.$nextTick();
             this.showDatabaseActionMapping = true;
@@ -8752,6 +8967,8 @@ function formBuilder(formId) {
             this.currentMappingFormFields = [];
             this.currentFieldMappings = {};
             this.currentWhereFieldMappings = {};
+            this.currentExecutionConditions = [];
+            this.currentConditionLogic = 'AND';
         },
         
         async saveDatabaseActionMapping() {
@@ -8780,12 +8997,14 @@ function formBuilder(formId) {
                     }
                 }
                 
-                // Update the assignment with the new field mappings and WHERE conditions
+                // Update the assignment with the new field mappings, WHERE conditions, and execution conditions
                 await api(`forms/${this.formId}/database-actions/${this.currentMappingAction.id}/`, {
                     method: 'PATCH',
                     body: JSON.stringify({
                         field_mappings: fieldMappings,
-                        where_conditions: whereConditions
+                        where_conditions: whereConditions,
+                        execution_conditions: this.currentExecutionConditions,
+                        condition_logic: this.currentConditionLogic
                     })
                 });
                 

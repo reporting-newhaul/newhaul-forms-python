@@ -170,19 +170,6 @@ class DatabaseAction(TimeStampedModel):
         help_text='Array of field mappings with transformations'
     )
     
-    # Conditional execution
-    execution_conditions = models.JSONField(
-        default=list,
-        blank=True,
-        help_text='Conditions that must be met to execute this action'
-    )
-    condition_logic = models.CharField(
-        max_length=10,
-        choices=[('AND', 'AND'), ('OR', 'OR')],
-        default='AND',
-        help_text='Logic operator for multiple conditions'
-    )
-    
     # UPDATE-specific: WHERE clause
     where_conditions = models.JSONField(
         default=list,
@@ -344,7 +331,12 @@ class FormDatabaseAction(TimeStampedModel):
         database_action: The DatabaseAction to execute
         is_active: Whether this assignment is active
         execution_order: Order of execution (lowest first)
-        trigger_on: When to execute (submission, update, etc.)
+        
+    Form-Specific Configuration:
+        field_mappings: Map form fields to database columns
+        where_conditions: WHERE clause field mappings for UPDATE/UPSERT
+        execution_conditions: Conditional execution rules (form-specific)
+        condition_logic: AND/OR logic for multiple conditions
         
     Audit:
         assigned_by: User who assigned this action
@@ -382,6 +374,19 @@ class FormDatabaseAction(TimeStampedModel):
         default=list,
         blank=True,
         help_text='Form-specific WHERE condition field mappings'
+    )
+    
+    # Form-specific execution conditions
+    execution_conditions = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Form-specific conditions that must be met to execute this action'
+    )
+    condition_logic = models.CharField(
+        max_length=10,
+        choices=[('AND', 'AND'), ('OR', 'OR')],
+        default='AND',
+        help_text='Logic operator for multiple conditions'
     )
     
     # Audit

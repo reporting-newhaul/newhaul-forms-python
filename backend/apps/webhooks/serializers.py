@@ -1,7 +1,8 @@
 # =============================================================================
 # Form Builder - Webhook Serializers
-# Updated: 2025-12-07
+# Updated: 2026-01-15
 # Description: Serializers for webhook configuration and delivery logs
+# Changes: Added execution_conditions and condition_logic fields (2026-01-15)
 # =============================================================================
 """
 Webhook serializers for API endpoints.
@@ -21,8 +22,8 @@ class WebhookSerializer(serializers.ModelSerializer):
         model = Webhook
         fields = [
             'id', 'name', 'url', 'secret', 'events', 'is_active',
-            'headers', 'max_retries', 'event_choices', 'delivery_count',
-            'created_at', 'updated_at'
+            'headers', 'max_retries', 'execution_conditions', 'condition_logic',
+            'event_choices', 'delivery_count', 'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
         extra_kwargs = {
@@ -41,13 +42,32 @@ class WebhookCreateSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Webhook
-        fields = ['name', 'url', 'secret', 'events', 'is_active', 'headers', 'max_retries']
+        fields = [
+            'name', 'url', 'secret', 'events', 'is_active', 'headers', 
+            'max_retries', 'execution_conditions', 'condition_logic'
+        ]
     
     def validate_events(self, value):
         valid_events = [e.value for e in WebhookEvent]
         for event in value:
             if event not in valid_events:
                 raise serializers.ValidationError(f"Invalid event: {event}")
+        return value
+    
+    def validate_execution_conditions(self, value):
+        """Validate execution conditions structure."""
+        if not isinstance(value, list):
+            raise serializers.ValidationError("execution_conditions must be an array")
+        
+        for idx, condition in enumerate(value):
+            if not isinstance(condition, dict):
+                raise serializers.ValidationError(f"Condition {idx}: must be an object")
+            
+            required_fields = ['form_field', 'operator']
+            for field in required_fields:
+                if field not in condition:
+                    raise serializers.ValidationError(f"Condition {idx}: missing '{field}' field")
+        
         return value
 
 

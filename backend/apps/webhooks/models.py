@@ -1,7 +1,9 @@
 # =============================================================================
 # Form Builder - Webhook Models
-# Updated: 2025-12-08
-# Changes: Added attempt_count property and can_retry for test compatibility
+# Updated: 2026-01-15
+# Changes:
+# - Added conditional execution (execution_conditions, condition_logic) (2026-01-15)
+# - Added attempt_count property and can_retry for test compatibility (2025-12-08)
 # =============================================================================
 """
 Webhook models for form submission notifications.
@@ -56,6 +58,10 @@ class Webhook(TimeStampedModel):
         is_active: Whether webhook is enabled
         headers: Custom headers to include
         max_retries: Maximum retry attempts (default 5)
+        
+    Conditional Execution:
+        execution_conditions: JSON array of conditions (e.g., [{"form_field": "plan", "operator": "equals", "value": "premium"}])
+        condition_logic: "AND" or "OR" - how to combine multiple conditions
     """
     
     form = models.ForeignKey(
@@ -94,6 +100,19 @@ class Webhook(TimeStampedModel):
     max_retries = models.PositiveIntegerField(
         default=5,
         help_text='Maximum retry attempts'
+    )
+    
+    # Conditional execution (similar to database actions)
+    execution_conditions = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Conditions that must be met to trigger this webhook'
+    )
+    condition_logic = models.CharField(
+        max_length=10,
+        choices=[('AND', 'AND'), ('OR', 'OR')],
+        default='AND',
+        help_text='Logic operator for multiple conditions'
     )
     
     class Meta:
@@ -307,12 +326,15 @@ def trigger_webhooks(form, event: str, data: Dict[str, Any]) -> None:
     """
     Trigger all active webhooks for a form.
     
+    Evaluates conditional execution rules before triggering.
+    
     Args:
         form: Form instance or form ID
         event: Event type (submission, update, delete)
-        data: Payload data to send
+        data: Payload data to send (includes form field data for condition evaluation)
     """
     from apps.forms.models import Form
+    from apps.database_actions.conditions import evaluate_conditions, ConditionError
     
     # Accept both form instance and form ID
     if isinstance(form, int):
@@ -321,26 +343,57 @@ def trigger_webhooks(form, event: str, data: Dict[str, Any]) -> None:
     webhooks = Webhook.objects.filter(form=form, is_active=True)
     
     for webhook in webhooks:
-        if webhook.should_trigger(event):
-            payload = {
-                'event': event,
-                'timestamp': timezone.now().isoformat(),
-                'form': {
-                    'id': form.id,
-                    'title': form.title,
-                    'slug': form.slug
-                },
-                'data': data
-            }
-            
-            delivery = WebhookDelivery.objects.create(
-                webhook=webhook,
-                event=event,
-                payload=payload
-            )
-            
-            # Deliver immediately (could be async in production)
-            delivery.deliver()
+        # Check event match
+        if not webhook.should_trigger(event):
+            continue
+        
+        # Check execution conditions
+        if webhook.execution_conditions:
+            try:
+                # Evaluate conditions using form data
+                form_data = data.get('answers', {}) if isinstance(data.get('answers'), dict) else {}
+                
+                # If answers is a list (old format), convert to dict
+                if isinstance(data.get('answers'), list):
+                    form_data = {}
+                    for answer in data.get('answers', []):
+                        if 'field_name' in answer and 'value' in answer:
+                            form_data[answer['field_name']] = answer['value']
+                
+                conditions_result = evaluate_conditions(
+                    webhook.execution_conditions,
+                    form_data,
+                    webhook.condition_logic
+                )
+                
+                if not conditions_result['result']:
+                    logger.info(f"Webhook {webhook.id} skipped: conditions not met")
+                    continue
+                    
+            except ConditionError as e:
+                logger.error(f"Webhook {webhook.id} condition evaluation error: {e}")
+                continue
+        
+        # Conditions met (or no conditions) - trigger webhook
+        payload = {
+            'event': event,
+            'timestamp': timezone.now().isoformat(),
+            'form': {
+                'id': form.id,
+                'title': form.title,
+                'slug': form.slug
+            },
+            'data': data
+        }
+        
+        delivery = WebhookDelivery.objects.create(
+            webhook=webhook,
+            event=event,
+            payload=payload
+        )
+        
+        # Deliver immediately (could be async in production)
+        delivery.deliver()
 
 
 def retry_failed_webhooks() -> int:

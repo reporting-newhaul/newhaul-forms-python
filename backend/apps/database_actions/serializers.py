@@ -1,9 +1,11 @@
 # =============================================================================
 # Form Builder - Database Action Serializers
 # Created: 2026-01-07
-# Updated: 2026-01-07
+# Updated: 2026-01-15
 # Description: Serializers for database actions (admin and form builder APIs)
-# Changes: Added field_mappings and where_conditions to all serializers for field mapping UI
+# Changes:
+# - Added execution_conditions and condition_logic to list serializer (2026-01-15)
+# - Added field_mappings and where_conditions to all serializers for field mapping UI (2026-01-07)
 # =============================================================================
 """
 Serializers for database actions.
@@ -70,7 +72,6 @@ class DatabaseActionDetailSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'name', 'description', 'datasource', 'datasource_name', 'datasource_type',
             'operation_type', 'target_table', 'field_mappings',
-            'execution_conditions', 'condition_logic',
             'where_conditions', 'upsert_unique_keys', 'upsert_on_conflict',
             'bulk_field_separator', 'bulk_max_rows',
             'allowed_columns', 'is_active', 'availability', 'allowed_users',
@@ -99,8 +100,7 @@ class DatabaseActionCreateSerializer(serializers.ModelSerializer):
         model = DatabaseAction
         fields = [
             'name', 'description', 'datasource', 'operation_type', 'target_table',
-            'field_mappings', 'execution_conditions', 'condition_logic',
-            'where_conditions', 'upsert_unique_keys', 'upsert_on_conflict',
+            'field_mappings', 'where_conditions', 'upsert_unique_keys', 'upsert_on_conflict',
             'bulk_field_separator', 'bulk_max_rows',
             'allowed_columns', 'is_active', 'availability', 'allowed_users'
         ]
@@ -167,6 +167,7 @@ class FormDatabaseActionSerializer(serializers.ModelSerializer):
             'id', 'form', 'database_action', 'database_action_name',
             'database_action_description', 'database_action_type',
             'is_active', 'execution_order', 'field_mappings', 'where_conditions',
+            'execution_conditions', 'condition_logic',
             'assigned_by', 'assigned_by_name',
             'created_at', 'updated_at'
         ]

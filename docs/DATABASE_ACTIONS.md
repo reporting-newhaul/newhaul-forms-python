@@ -1,5 +1,5 @@
 # Database Actions
-<!-- Updated: 2026-01-11 -->
+<!-- Updated: 2026-01-15 -->
 
 Write form submission data to external databases with transformations and conditional logic.
 
@@ -128,6 +128,78 @@ SQL:       INSERT INTO crm_contacts (email, phone_number, created_at)
 
 ---
 
+## Empty Value Handling
+
+**Added:** 2026-01-15
+
+Database actions now automatically skip empty values to prevent type errors (e.g., inserting `""` into INT columns).
+
+### Default Behavior
+
+By default, empty values are **automatically skipped**:
+- `None` values
+- Empty strings (`""`)
+- Whitespace-only strings (`"   "`)
+
+This prevents MySQL errors like:
+```
+Incorrect integer value: '' for column `role_id` (INT)
+```
+
+### Configuration
+
+Control this behavior per field mapping with `skip_if_empty`:
+
+```json
+{
+  "field_mappings": [
+    {
+      "form_field": "role_name",
+      "db_column": "role_id",
+      "skip_if_empty": true   // Default: true (skip empty values)
+    },
+    {
+      "form_field": "notes",
+      "db_column": "notes",
+      "skip_if_empty": false  // Force include even if empty (for TEXT columns)
+    }
+  ]
+}
+```
+
+### Use Cases
+
+**When to use `skip_if_empty: true` (default):**
+- INT, BIGINT, DECIMAL columns (required for numeric types)
+- DATE, DATETIME, TIMESTAMP columns
+- Foreign key columns (e.g., `role_id`, `user_id`)
+- Conditionally hidden fields that may not be populated
+
+**When to use `skip_if_empty: false`:**
+- TEXT, VARCHAR columns where empty string is valid
+- When you explicitly want to insert `NULL` or `""` for all submissions
+
+### Example: Conditionally Hidden Field
+
+**Problem:** Role field is conditionally hidden, submits `""` when hidden.
+
+**Solution:** Automatic empty value skipping (no configuration needed).
+
+```json
+{
+  "form_field": "role_name",
+  "db_column": "role_id",
+  // skip_if_empty defaults to true - empty values automatically skipped
+}
+```
+
+**Behavior:**
+- If `role_name` has value: Inserts the value
+- If `role_name` is empty: Skips field (doesn't include in INSERT)
+- Database uses default value or NULL (based on column definition)
+
+---
+
 ## Files
 
 ```
@@ -149,7 +221,8 @@ backend/apps/database_actions/
 2. Check conditions (AND/OR logic)
 3. If conditions pass:
    - Map form fields to DB columns
+   - Filter out empty values (skip_if_empty)
    - Apply transformations in order
-   - Build SQL statement
+   - Build SQL statement (parameterized, secure)
    - Execute query
    - Log result (success/failure, rows affected, timing)

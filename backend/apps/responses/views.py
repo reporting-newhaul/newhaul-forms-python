@@ -1,7 +1,12 @@
 # =============================================================================
 # Form Builder - Response Views
-# Updated: 2026-01-11
+# Updated: 2026-01-15
 # Changes:
+# - Added smart empty value filtering for database actions (2026-01-15)
+#   * Automatically skips empty strings/None values during INSERT/UPDATE
+#   * Prevents errors when inserting "" into INT/DATE columns
+#   * Configurable per field via skip_if_empty (default: true)
+#   * Fixes issue with conditionally hidden fields submitting empty values
 # - Use stored display_label for PDF export instead of datasource lookup (2026-01-11)
 #   * PDF export now checks display_label field first (captured at submission)
 #   * Falls back to get_option_label_for_pdf only for old data
@@ -179,6 +184,31 @@ def get_option_label_for_pdf(question, value: str) -> str:
         return str(value)
 
 
+def _should_skip_empty_value(value, skip_if_empty=True):
+    """
+    Determine if a value should be skipped during database insertion.
+    
+    Handles empty strings, None, and whitespace-only strings.
+    This prevents errors like inserting "" into integer columns.
+    
+    @param value: The value to check.
+    @param skip_if_empty: Whether to skip empty values (default True).
+    @return: True if value should be skipped, False otherwise.
+    """
+    if not skip_if_empty:
+        return False
+    
+    # Skip None values
+    if value is None:
+        return True
+    
+    # Skip empty strings and whitespace-only strings
+    if isinstance(value, str) and value.strip() == '':
+        return True
+    
+    return False
+
+
 def execute_database_actions(form, form_response):
     """
     Execute all assigned database actions for a form submission.
@@ -235,8 +265,16 @@ def execute_database_actions(form, form_response):
                 for mapping in assignment.field_mappings:
                     db_column = mapping.get('db_column')
                     form_field = mapping.get('form_field')
+                    
+                    # Get skip_if_empty setting (default: True to prevent empty string errors)
+                    skip_if_empty = mapping.get('skip_if_empty', True)
+                    
                     if form_field in form_data:
-                        mapped_data[db_column] = form_data[form_field]
+                        field_value = form_data[form_field]
+                        
+                        # Skip empty values (prevents "" insertion into INT/DATE columns)
+                        if not _should_skip_empty_value(field_value, skip_if_empty):
+                            mapped_data[db_column] = field_value
             
             # Prepare WHERE clause data
             where_data = {}

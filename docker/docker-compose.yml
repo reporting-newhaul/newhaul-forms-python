@@ -1,8 +1,9 @@
 # =============================================================================
 # Form Builder - Docker Compose (Production)
-# Updated: 2026-01-13
+# Updated: 2026-01-15
 # Description: Production deployment for QNAP NAS with bind mounts to /share/docker/form-builder/
 # Changes: 
+# - v1.22 - Added smart empty value filtering for database actions (fixes INT/DATE insertion errors)
 # - v1.20 - Added https://forms.newhaul.com.au domain support via NPM
 # - v1.17 - Added section ID mapping for logic rules to fix foreign key constraint errors
 # =============================================================================
@@ -15,7 +16,7 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    image: cfardella/form-builder:v1.21
+    image: cfardella/form-builder:v1.22
     container_name: form-builder
     restart: unless-stopped
     network_mode: host  # CRITICAL for QNAP → on-prem DB access

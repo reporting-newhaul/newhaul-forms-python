@@ -1,9 +1,11 @@
 # =============================================================================
 # Form Builder - Database Action Views
 # Created: 2026-01-07
-# Updated: 2026-01-07
+# Updated: 2026-01-15
 # Description: API views for database action management (admin + form builder)
-# Changes: Fixed form assignment - include form ID in validation data
+# Changes:
+# - Added smart empty value filtering in test endpoint (2026-01-15)
+# - Fixed form assignment - include form ID in validation data (2026-01-07)
 # =============================================================================
 """
 Database Action API views.
@@ -58,6 +60,31 @@ from .serializers import (
 from .transformations import apply_transformations, TransformationError
 from .conditions import evaluate_conditions, ConditionError
 from .sql_builder import SQLBuilder, SQLBuilderError
+
+
+def _should_skip_empty_value(value, skip_if_empty=True):
+    """
+    Determine if a value should be skipped during database insertion.
+    
+    Handles empty strings, None, and whitespace-only strings.
+    This prevents errors like inserting "" into integer columns.
+    
+    @param value: The value to check.
+    @param skip_if_empty: Whether to skip empty values (default True).
+    @return: True if value should be skipped, False otherwise.
+    """
+    if not skip_if_empty:
+        return False
+    
+    # Skip None values
+    if value is None:
+        return True
+    
+    # Skip empty strings and whitespace-only strings
+    if isinstance(value, str) and value.strip() == '':
+        return True
+    
+    return False
 
 
 # =============================================================================
@@ -212,7 +239,12 @@ class DatabaseActionViewSet(SuccessResponseMixin, viewsets.ModelViewSet):
                 if transformations:
                     value = apply_transformations(value, transformations)
                 
-                transformed_data[db_column] = value
+                # Get skip_if_empty setting (default: True to prevent empty string errors)
+                skip_if_empty = mapping.get('skip_if_empty', True)
+                
+                # Skip empty values (prevents "" insertion into INT/DATE columns)
+                if not _should_skip_empty_value(value, skip_if_empty):
+                    transformed_data[db_column] = value
             
             # 3. Generate SQL preview
             builder = SQLBuilder(db_type=action.datasource.db_type)

@@ -1,17 +1,18 @@
 # =============================================================================
 # Form Builder - Settings Serializers
 # Created: 2025-12-08
-# Updated: 2026-01-11
+# Updated: 2026-02-10
 # Changes:
+# - Added EmailTemplate serializers for email template management (2026-02-10)
 # - Added Theme serializers for UI theming system (2026-01-11)
 # - Added default_from_name and default_from_email fields (2025-12-29)
 # - Added DefaultBackgroundImage serializers (2026-01-08)
-# Description: Serializers for system settings
+# Description: Serializers for system settings, themes, and email templates
 # =============================================================================
 """Serializers for system settings."""
 
 from rest_framework import serializers
-from .models import SystemSettings, DefaultBackgroundImage, Theme
+from .models import SystemSettings, DefaultBackgroundImage, Theme, EmailTemplate
 
 
 class SystemSettingsSerializer(serializers.ModelSerializer):
@@ -213,3 +214,150 @@ class ThemeListSerializer(serializers.ModelSerializer):
             'is_default',
         ]
         read_only_fields = fields
+
+
+class EmailTemplateSerializer(serializers.ModelSerializer):
+    """
+    Full serializer for email templates.
+    
+    Provides complete CRUD operations including form assignments.
+    """
+    
+    created_by_name = serializers.SerializerMethodField()
+    form_ids = serializers.ListField(
+        child=serializers.IntegerField(),
+        required=False,
+        default=list
+    )
+    form_names = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = EmailTemplate
+        fields = [
+            'id',
+            'name',
+            'subject_prefix',
+            'html_content',
+            'is_active',
+            'is_default',
+            'form_ids',
+            'form_names',
+            'created_by',
+            'created_by_name',
+            'created_at',
+            'updated_at',
+        ]
+        read_only_fields = ['id', 'created_by', 'created_by_name', 'form_names', 'created_at', 'updated_at']
+    
+    def get_created_by_name(self, obj):
+        """
+        Get the display name of the user who created this template.
+        
+        @param obj: EmailTemplate instance.
+        @return: Username string or 'System'.
+        """
+        if obj.created_by:
+            return obj.created_by.get_full_name() or obj.created_by.username
+        return 'System'
+    
+    def get_form_names(self, obj):
+        """
+        Get a list of form names assigned to this template.
+        
+        @param obj: EmailTemplate instance.
+        @return: List of dicts with id and title.
+        """
+        return [{'id': f.id, 'title': f.title} for f in obj.forms.all()]
+    
+    def get_form_ids(self, obj):
+        """
+        Get list of form IDs assigned to this template.
+        
+        @param obj: EmailTemplate instance.
+        @return: List of integer form IDs.
+        """
+        return list(obj.forms.values_list('id', flat=True))
+    
+    def to_representation(self, instance):
+        """
+        Override to include form_ids from the M2M relationship.
+        
+        @param instance: EmailTemplate instance.
+        @return: Dict representation with form_ids.
+        """
+        data = super().to_representation(instance)
+        data['form_ids'] = list(instance.forms.values_list('id', flat=True))
+        return data
+    
+    def validate_html_content(self, value):
+        """
+        Validate that the HTML content contains the {email_content} merge tag.
+        
+        @param value: The HTML template content.
+        @return: The validated content.
+        """
+        if '{email_content}' not in value:
+            raise serializers.ValidationError(
+                'Template must contain the {email_content} merge tag where the notification body will be inserted.'
+            )
+        return value
+    
+    def create(self, validated_data):
+        """
+        Create an EmailTemplate and set form assignments.
+        
+        @param validated_data: Validated serializer data.
+        @return: Created EmailTemplate instance.
+        """
+        form_ids = validated_data.pop('form_ids', [])
+        instance = super().create(validated_data)
+        if form_ids:
+            from apps.forms.models import Form
+            instance.forms.set(Form.objects.filter(id__in=form_ids))
+        return instance
+    
+    def update(self, instance, validated_data):
+        """
+        Update an EmailTemplate and set form assignments.
+        
+        @param instance: Existing EmailTemplate instance.
+        @param validated_data: Validated serializer data.
+        @return: Updated EmailTemplate instance.
+        """
+        form_ids = validated_data.pop('form_ids', None)
+        instance = super().update(instance, validated_data)
+        if form_ids is not None:
+            from apps.forms.models import Form
+            instance.forms.set(Form.objects.filter(id__in=form_ids))
+        return instance
+
+
+class EmailTemplateListSerializer(serializers.ModelSerializer):
+    """
+    Lightweight serializer for listing email templates.
+    
+    Used in dropdowns and list views.
+    """
+    
+    form_count = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = EmailTemplate
+        fields = [
+            'id',
+            'name',
+            'is_active',
+            'is_default',
+            'form_count',
+            'created_at',
+        ]
+        read_only_fields = fields
+    
+    def get_form_count(self, obj):
+        """
+        Get the number of forms assigned to this template.
+        
+        @param obj: EmailTemplate instance.
+        @return: Integer count of assigned forms.
+        """
+        return obj.forms.count()

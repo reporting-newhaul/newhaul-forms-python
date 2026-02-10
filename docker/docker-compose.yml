@@ -3,6 +3,12 @@
 # Updated: 2026-02-10
 # Description: Production deployment using Docker networks instead of host mode
 # Changes:
+# - v1.31 - Email template management system (2026-02-10)
+#   * New EmailTemplate model with M2M form assignments
+#   * Admin UI at /admin/email-templates/ for CRUD, preview, form assignment
+#   * Notifications can select a custom HTML template or use built-in default
+#   * {email_content} merge tag in templates replaced with notification body
+#   * Sidebar link under Administration section
 # - v1.30 - SMTP connection reuse, retry with backoff, EMAIL_TIMEOUT (2026-02-10)
 #   * Added EMAIL_TIMEOUT=30s to prevent infinite hangs on transient SMTP errors
 #   * Shared SMTP connection for batch notification sends (fewer handshakes)
@@ -36,7 +42,7 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    image: cfardella/form-builder:v1.30
+    image: cfardella/form-builder:v1.31
     container_name: form-builder
     env_file:
       - .env
@@ -67,7 +73,7 @@ services:
     build:
       context: ./nginx
       dockerfile: Dockerfile
-    image: cfardella/formbuilder-nginx:v1.30
+    image: cfardella/formbuilder-nginx:v1.31
     container_name: formbuilder-nginx
     restart: unless-stopped
     networks:

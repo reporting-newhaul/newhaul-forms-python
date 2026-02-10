@@ -3592,6 +3592,19 @@
                                         </select>
                                     </div>
                                 </div>
+                                
+                                <!-- Email Template -->
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">Email Template</label>
+                                    <select x-model="editingNotification.email_template_id"
+                                            class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500">
+                                        <option :value="null">Default (built-in template)</option>
+                                        <template x-for="tmpl in availableEmailTemplates" :key="tmpl.id">
+                                            <option :value="tmpl.id" x-text="tmpl.name + (tmpl.is_default ? ' (default)' : '')"></option>
+                                        </template>
+                                    </select>
+                                    <p class="text-xs text-gray-500 mt-1">Choose an HTML email wrapper template. Templates are managed in Administration &rarr; Email Templates.</p>
+                                </div>
                             </div>
                             
                             <!-- Send To Section -->
@@ -6030,6 +6043,7 @@ function formBuilder(formId) {
         
         // Notification editor state
         notifications: [],
+        availableEmailTemplates: [],  // Email templates available for this form
         editingNotification: null,
         editingNotificationIndex: -1,
         replyToManuallySet: false,  // Track if Reply To has been manually edited
@@ -6545,6 +6559,9 @@ function formBuilder(formId) {
                     this.notifications = [];
                 }
                 this.form.notifications = this.notifications;
+                
+                // Load available email templates for this form
+                this.loadEmailTemplates();
                 
                 // Initialize confirmations from form data (stored in confirmation_config)
                 if (this.form.confirmation_config && Array.isArray(this.form.confirmation_config)) {
@@ -8305,6 +8322,7 @@ function formBuilder(formId) {
                 message: '<p>You have received a new submission.</p>\n\n{all_fields}',
                 auto_format: true,
                 attach_files: false,
+                email_template_id: null,
                 use_conditional_logic: false,
                 conditional_logic: {
                     action: 'send',  // send or dont_send
@@ -8312,6 +8330,19 @@ function formBuilder(formId) {
                     rules: []
                 }
             };
+        },
+        
+        /**
+         * Load email templates available for this form from the API.
+         */
+        async loadEmailTemplates() {
+            try {
+                const resp = await api(`settings/email-templates/for-form/${this.formId}/`);
+                this.availableEmailTemplates = resp.data || [];
+            } catch (e) {
+                console.warn('Could not load email templates:', e);
+                this.availableEmailTemplates = [];
+            }
         },
         
         /**
@@ -8352,6 +8383,7 @@ function formBuilder(formId) {
                 message: '',
                 auto_format: true,
                 attach_files: false,
+                email_template_id: null,
                 use_conditional_logic: false,
                 conditional_logic: { logic_type: 'all', conditions: [] }
             };

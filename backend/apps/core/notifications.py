@@ -10,6 +10,7 @@
 # - File attachment support for uploaded files
 # - Conditional blocks within email content (Gravity Forms-style)
 # Changes:
+# - Custom email template support via email_template_id in notification config (2026-02-10)
 # - SMTP connection reuse across notifications per submission (2026-02-10)
 #   * process_form_notifications() opens one shared SMTP connection
 #   * All sendable notifications share the connection, avoiding repeated handshakes
@@ -1020,8 +1021,33 @@ def send_notification(notification: Dict[str, Any], form, response, answers: Dic
         attachment_names = [a[0] for a in attachments]
         logger.info(f"Including {len(attachments)} file attachment(s) in notification")
     
-    # Build HTML email
-    html_body = f'''
+    # Build HTML email — use custom template if specified, otherwise default wrapper
+    email_template_id = notification.get('email_template_id')
+    custom_template = None
+    
+    if email_template_id:
+        try:
+            from apps.settings.models import EmailTemplate
+            custom_template = EmailTemplate.objects.get(
+                id=email_template_id, is_active=True, is_deleted=False
+            )
+            logger.debug(f"[NOTIF-SEND] Using custom email template '{custom_template.name}' (id={email_template_id})")
+        except EmailTemplate.DoesNotExist:
+            logger.warning(
+                f"[NOTIF-SEND] Email template id={email_template_id} not found or inactive, "
+                f"falling back to default wrapper"
+            )
+    
+    if custom_template:
+        # Use the custom template — replace {email_content} with the notification message
+        html_body = custom_template.render(message)
+        
+        # Apply subject prefix if configured on the template
+        if custom_template.subject_prefix:
+            subject = f'{custom_template.subject_prefix} {subject}'
+    else:
+        # Default built-in HTML wrapper
+        html_body = f'''
     <!DOCTYPE html>
     <html>
     <head>
@@ -1066,6 +1092,8 @@ def send_notification(notification: Dict[str, Any], form, response, answers: Dic
         'attachment_count': len(attachments),
         'send_to_type': send_to_type,
         'shared_connection': connection is not None,
+        'email_template_id': email_template_id,
+        'email_template_name': custom_template.name if custom_template else None,
     }
     
     logger.debug(

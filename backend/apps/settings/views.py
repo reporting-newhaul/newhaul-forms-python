@@ -1,11 +1,12 @@
 # =============================================================================
 # Form Builder - Settings Views
 # Created: 2025-12-08
-# Updated: 2026-01-11
+# Updated: 2026-02-10
 # Changes:
+# - Added EmailTemplate API views for email template management (2026-02-10)
 # - Added Theme API views (2026-01-11)
 # - Added DefaultBackgroundImage API views (2026-01-08)
-# Description: API views for system settings, themes, and background images
+# Description: API views for system settings, themes, email templates, and background images
 # =============================================================================
 """
 Settings API views.
@@ -15,6 +16,7 @@ Provides endpoints for:
 - Updating system settings (admin only)
 - Managing UI themes (all users can list/view, admin can CRUD)
 - Managing default background images (admin only)
+- Managing email templates (admin CRUD, authenticated list for form-specific)
 """
 
 from rest_framework import status, viewsets
@@ -23,11 +25,12 @@ from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.decorators import action
+from django.db.models import Q
 from drf_spectacular.utils import extend_schema, OpenApiResponse
 
 from apps.core.permissions import IsAdmin
 from apps.core.mixins import SuccessResponseMixin
-from .models import SystemSettings, DefaultBackgroundImage, Theme
+from .models import SystemSettings, DefaultBackgroundImage, Theme, EmailTemplate
 from .serializers import (
     SystemSettingsSerializer, 
     PublicSettingsSerializer,
@@ -35,7 +38,9 @@ from .serializers import (
     DefaultBackgroundImageCreateSerializer,
     DefaultBackgroundImageListSerializer,
     ThemeSerializer,
-    ThemeListSerializer
+    ThemeListSerializer,
+    EmailTemplateSerializer,
+    EmailTemplateListSerializer,
 )
 
 
@@ -531,4 +536,154 @@ class ThemeViewSet(SuccessResponseMixin, viewsets.ModelViewSet):
             )
         
         serializer = ThemeSerializer(theme)
+        return self.success_response(data=serializer.data)
+
+
+class EmailTemplateViewSet(SuccessResponseMixin, viewsets.ModelViewSet):
+    """
+    ViewSet for managing email templates.
+    
+    Admin-only CRUD operations. Authenticated users can list templates
+    available for a specific form via the for-form action.
+    
+    Endpoints:
+        GET    /api/settings/email-templates/              - List all templates (admin)
+        POST   /api/settings/email-templates/              - Create template (admin)
+        GET    /api/settings/email-templates/{id}/         - Get template details (admin)
+        PUT    /api/settings/email-templates/{id}/         - Update template (admin)
+        PATCH  /api/settings/email-templates/{id}/         - Partial update (admin)
+        DELETE /api/settings/email-templates/{id}/         - Delete template (admin)
+        GET    /api/settings/email-templates/for-form/{form_id}/ - Templates for a form (authenticated)
+    """
+    
+    serializer_class = EmailTemplateSerializer
+    lookup_field = 'id'
+    
+    def get_permissions(self):
+        """
+        Get permissions based on action.
+        
+        for_form is available to all authenticated users.
+        Everything else requires admin.
+        
+        @return: List of permission classes.
+        """
+        if self.action == 'for_form':
+            return [IsAuthenticated()]
+        return [IsAuthenticated(), IsAdmin()]
+    
+    def get_queryset(self):
+        """
+        Get queryset for email templates, excluding soft-deleted.
+        
+        @return: QuerySet of active EmailTemplate instances.
+        """
+        return EmailTemplate.objects.filter(is_deleted=False)
+    
+    def get_serializer_class(self):
+        """
+        Get appropriate serializer based on action.
+        
+        @return: Serializer class.
+        """
+        if self.action == 'list':
+            return EmailTemplateListSerializer
+        if self.action == 'for_form':
+            return EmailTemplateListSerializer
+        return EmailTemplateSerializer
+    
+    def list(self, request, *args, **kwargs):
+        """
+        List all email templates.
+        
+        @param request: The incoming request.
+        @return: Response with list of templates.
+        """
+        queryset = self.get_queryset().order_by('-is_default', 'name')
+        serializer = self.get_serializer(queryset, many=True)
+        return self.success_response(data=serializer.data)
+    
+    def retrieve(self, request, *args, **kwargs):
+        """
+        Get template details.
+        
+        @param request: The incoming request.
+        @return: Response with template details.
+        """
+        instance = self.get_object()
+        serializer = self.get_serializer(instance)
+        return self.success_response(data=serializer.data)
+    
+    def create(self, request, *args, **kwargs):
+        """
+        Create a new email template.
+        
+        @param request: The incoming request.
+        @return: Response with created template data.
+        """
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save(created_by=request.user)
+        return self.created_response(
+            data=serializer.data,
+            message='Email template created successfully.'
+        )
+    
+    def update(self, request, *args, **kwargs):
+        """
+        Update an email template.
+        
+        @param request: The incoming request.
+        @return: Response with updated template data.
+        """
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return self.success_response(
+            data=serializer.data,
+            message='Email template updated successfully.'
+        )
+    
+    def destroy(self, request, *args, **kwargs):
+        """
+        Soft-delete an email template.
+        
+        @param request: The incoming request.
+        @return: No content response.
+        """
+        instance = self.get_object()
+        instance.soft_delete()
+        return self.no_content_response()
+    
+    @extend_schema(
+        responses={
+            200: OpenApiResponse(
+                response=EmailTemplateListSerializer(many=True),
+                description='Email templates available for the specified form'
+            ),
+        },
+        description='Get email templates available for a specific form'
+    )
+    @action(detail=False, methods=['get'], url_path='for-form/(?P<form_id>[^/.]+)')
+    def for_form(self, request, form_id=None):
+        """
+        Get email templates available for a specific form.
+        
+        Returns templates that are either:
+        - Explicitly assigned to this form, OR
+        - Not assigned to any form (available globally)
+        
+        @param request: The incoming request.
+        @param form_id: The form ID to filter templates for.
+        @return: Response with list of available templates.
+        """
+        queryset = self.get_queryset().filter(
+            is_active=True
+        ).filter(
+            Q(forms__id=form_id) | Q(forms__isnull=True)
+        ).distinct().order_by('-is_default', 'name')
+        
+        serializer = self.get_serializer(queryset, many=True)
         return self.success_response(data=serializer.data)

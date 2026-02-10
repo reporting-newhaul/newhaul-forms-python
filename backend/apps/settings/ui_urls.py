@@ -1,6 +1,7 @@
 # =============================================================================
 # Form Builder - Settings UI URL Configuration
-# Created: 2025-12-08
+# Updated: 2026-02-10
+# Changes: Added email templates management page route
 # Description: URL routes for settings UI pages
 # =============================================================================
 """
@@ -13,4 +14,5 @@ from . import ui_views
 urlpatterns = [
     path('settings/', ui_views.settings_page, name='settings'),
     path('users/', ui_views.users_management, name='users-management'),
+    path('admin/email-templates/', ui_views.email_templates_page, name='email-templates'),
 ]

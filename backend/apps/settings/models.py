@@ -1,7 +1,7 @@
 # =============================================================================
 # Settings Models
-# Updated: 2026-01-11
-# Changes: Added Theme model for customizable UI themes
+# Updated: 2026-02-10
+# Changes: Added EmailTemplate model for customizable email notification wrappers
 # =============================================================================
 from django.db import models
 from django.conf import settings as django_settings
@@ -198,3 +198,76 @@ class Theme(BaseModel):
         if self.is_default:
             Theme.objects.filter(is_default=True).exclude(pk=self.pk).update(is_default=False)
         super().save(*args, **kwargs)
+
+
+class EmailTemplate(BaseModel):
+    """
+    Reusable HTML email template wrappers for notification emails.
+    
+    Templates contain a {email_content} merge tag that gets replaced with
+    the notification message body at send time. Templates can be assigned
+    to specific forms; forms without assigned templates only see the default.
+    """
+    name = models.CharField(
+        max_length=255,
+        help_text='Display name for this email template'
+    )
+    subject_prefix = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+        help_text='Optional prefix prepended to the email subject line'
+    )
+    html_content = models.TextField(
+        help_text='Full HTML template. Use {email_content} where the notification body should be inserted.'
+    )
+    is_active = models.BooleanField(
+        default=True,
+        help_text='Whether this template is available for use'
+    )
+    is_default = models.BooleanField(
+        default=False,
+        help_text='If true, this is the system-wide default template used when no other template is selected'
+    )
+    forms = models.ManyToManyField(
+        'forms.Form',
+        blank=True,
+        related_name='email_templates',
+        help_text='Forms that can use this template. Leave empty to make available to all forms.'
+    )
+    created_by = models.ForeignKey(
+        django_settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_email_templates',
+        help_text='Admin who created this template'
+    )
+
+    class Meta:
+        db_table = 'email_templates'
+        ordering = ['-is_default', 'name']
+        verbose_name = 'Email Template'
+        verbose_name_plural = 'Email Templates'
+
+    def __str__(self):
+        return self.name
+
+    def save(self, *args, **kwargs):
+        """
+        Ensure only one default email template exists.
+        
+        @return: None
+        """
+        if self.is_default:
+            EmailTemplate.objects.filter(is_default=True).exclude(pk=self.pk).update(is_default=False)
+        super().save(*args, **kwargs)
+
+    def render(self, content):
+        """
+        Render the template by replacing {email_content} with the provided content.
+        
+        @param content: The email body HTML to inject into the template.
+        @return: The fully rendered HTML string.
+        """
+        return self.html_content.replace('{email_content}', content)

@@ -1,7 +1,11 @@
 # =============================================================================
 # Form Builder - Response Views
-# Updated: 2026-02-09
+# Updated: 2026-02-10
 # Changes:
+# - Added view-config endpoint for customisable response list columns per form (2026-02-10)
+#   * GET /api/forms/{id}/responses/view-config/ returns saved config + available questions
+#   * PATCH /api/forms/{id}/responses/view-config/ saves column configuration
+#   * Modified list endpoint to prefetch answers and include answer_previews
 # - Allow viewers with shared form access to view responses (2026-02-09)
 #   * Changed FormResponseViewSet permission from IsDesigner to IsViewer
 #   * Updated get_queryset to include forms shared with user (view/edit)
@@ -619,16 +623,54 @@ class FormResponseViewSet(SuccessResponseMixin, viewsets.ModelViewSet):
         return FormResponseDetailSerializer
     
     def list(self, request, *args, **kwargs):
-        """List responses with pagination."""
+        """
+        List responses with pagination.
+        
+        When the form has question columns configured in response_view_config,
+        prefetches answers and passes question_column_ids to the serializer
+        context so answer_previews are included in the response.
+        
+        @param request: The HTTP request object.
+        @return: Paginated list of responses with optional answer previews.
+        """
         queryset = self.filter_queryset(self.get_queryset())
+        
+        # Determine question columns from the form's view config
+        form_pk = self.kwargs.get('form_pk')
+        question_column_ids = []
+        if form_pk:
+            try:
+                form = Form.objects.get(pk=form_pk)
+                config = form.response_view_config or {}
+                columns = config.get('columns', [])
+                question_column_ids = [
+                    col['question_id'] for col in columns
+                    if col.get('type') == 'question' and col.get('visible', True) and col.get('question_id')
+                ]
+            except Form.DoesNotExist:
+                pass
+        
+        # Prefetch answers for question columns to avoid N+1 queries
+        if question_column_ids:
+            from django.db.models import Prefetch
+            queryset = queryset.prefetch_related(
+                Prefetch(
+                    'answers',
+                    queryset=ResponseAnswer.objects.filter(question_id__in=question_column_ids)
+                )
+            )
+        
         page = self.paginate_queryset(queryset)
         
+        serializer_context = self.get_serializer_context()
+        serializer_context['question_column_ids'] = question_column_ids
+        
         if page is not None:
-            serializer = self.get_serializer(page, many=True)
+            serializer = self.get_serializer(page, many=True, context=serializer_context)
             # get_paginated_response already wraps in success/data format
             return self.paginator.get_paginated_response(serializer.data)
         
-        serializer = self.get_serializer(queryset, many=True)
+        serializer = self.get_serializer(queryset, many=True, context=serializer_context)
         return self.success_response(data={'results': serializer.data, 'count': len(serializer.data)})
     
     def retrieve(self, request, *args, **kwargs):
@@ -654,6 +696,68 @@ class FormResponseViewSet(SuccessResponseMixin, viewsets.ModelViewSet):
         instance = self.get_object()
         instance.delete()
         return self.no_content_response()
+    
+    @action(detail=False, methods=['get', 'patch'], url_path='view-config')
+    def view_config(self, request, form_pk=None):
+        """
+        Get or update the response list column configuration for a form.
+        
+        GET returns the saved column config plus available questions.
+        PATCH saves a new column configuration.
+        
+        Config format:
+        {
+            "columns": [
+                {"key": "id", "type": "system", "visible": true},
+                {"key": "respondent", "type": "system", "visible": true},
+                {"key": "status", "type": "system", "visible": true},
+                {"key": "submitted_at", "type": "system", "visible": true},
+                {"key": "completion_time", "type": "system", "visible": false},
+                {"key": "question_42", "type": "question", "question_id": 42, "visible": true}
+            ]
+        }
+        
+        @param request: The HTTP request object.
+        @param form_pk: The ID of the form.
+        @return: JSON response with config and available questions.
+        """
+        form = get_object_or_404(Form, pk=form_pk)
+        
+        if request.method == 'GET':
+            # Get saved config (or default)
+            config = form.response_view_config or {}
+            
+            # Build available questions list
+            questions = Question.objects.filter(
+                section__form=form
+            ).exclude(
+                type__in=['section_header', 'content_image', 'content_video', 'content_html']
+            ).select_related('section').order_by('section__order_index', 'order_index')
+            
+            available_questions = [
+                {
+                    'id': q.id,
+                    'label': q.label,
+                    'type': q.type,
+                    'section_title': q.section.title,
+                }
+                for q in questions
+            ]
+            
+            return self.success_response(data={
+                'config': config,
+                'available_questions': available_questions,
+            })
+        
+        elif request.method == 'PATCH':
+            config = request.data.get('config', {})
+            form.response_view_config = config
+            form.save(update_fields=['response_view_config'])
+            
+            return self.success_response(
+                data={'config': config},
+                message='View configuration saved.'
+            )
     
     @action(detail=False, methods=['get'], url_path='export/csv')
     def export_csv(self, request, form_pk=None):

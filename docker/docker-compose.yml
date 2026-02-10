@@ -3,6 +3,12 @@
 # Updated: 2026-02-10
 # Description: Production deployment using Docker networks instead of host mode
 # Changes:
+# - v1.32 - Customisable response list columns with drag-and-drop reordering (2026-02-10)
+#   * New response_view_config JSONField on Form model (migration 0013)
+#   * GET/PATCH /api/forms/{id}/responses/view-config/ to load/save column config
+#   * Responses list table renders dynamic columns (system + form field answers)
+#   * Slide-over panel with drag-and-drop reorder, visibility toggles, field picker
+#   * Config saved per-form, shared across all users
 # - v1.31 - Email template management system (2026-02-10)
 #   * New EmailTemplate model with M2M form assignments
 #   * Admin UI at /admin/email-templates/ for CRUD, preview, form assignment
@@ -42,7 +48,7 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    image: cfardella/form-builder:v1.31
+    image: cfardella/form-builder:v1.32
     container_name: form-builder
     env_file:
       - .env
@@ -73,7 +79,7 @@ services:
     build:
       context: ./nginx
       dockerfile: Dockerfile
-    image: cfardella/formbuilder-nginx:v1.31
+    image: cfardella/formbuilder-nginx:v1.32
     container_name: formbuilder-nginx
     restart: unless-stopped
     networks:

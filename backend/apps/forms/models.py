@@ -1,9 +1,10 @@
 # =============================================================================
 # Form Builder - Form Models
 # Created: 2025-12-07
-# Updated: 2026-01-12
+# Updated: 2026-02-10
 # Description: Models for forms, sections, questions, options, shares, versions
 # Changes: 
+# - Added response_view_config JSONField for customisable response list columns per form (2026-02-10)
 # - CRITICAL: Changed Form.owner on_delete from CASCADE to SET_NULL to preserve forms when user is deleted (2026-01-12)
 # - Added confirmation_config JSONField for submission confirmations (2025-12-29)
 # - Added settings JSONField for form-level settings like default email config (2025-12-29)
@@ -200,6 +201,11 @@ class Form(TimeStampedModel):
         default=dict,
         blank=True,
         help_text='Form settings including default email configuration'
+    )
+    response_view_config = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='Column configuration for the response list view (form-specific, shared across users)'
     )
     
     class Meta:

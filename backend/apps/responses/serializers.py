@@ -1,8 +1,11 @@
 # =============================================================================
 # Form Builder - Response Serializers
 # Created: 2025-12-07
-# Updated: 2026-01-11
+# Updated: 2026-02-10
 # Changes: 
+# - Added answer_previews to FormResponseListSerializer for custom column display (2026-02-10)
+#   * Returns a dict of question_id -> display_value for configured question columns
+#   * Populated via serializer context from the viewset list method
 # - Store display_label at submission time for select-type questions (2026-01-11)
 #   * Added get_display_label_for_submission helper to fetch labels from datasources/options
 #   * Updated FormResponseSubmitSerializer and FormResponseDraftSerializer to populate display_label
@@ -232,22 +235,68 @@ class FileUploadSerializer(serializers.ModelSerializer):
 
 
 class FormResponseListSerializer(serializers.ModelSerializer):
-    """Serializer for listing responses."""
+    """
+    Serializer for listing responses.
+    
+    Supports answer_previews via serializer context for custom column display.
+    When question_column_ids is passed in context, returns a dict of
+    question_id -> display_value for each configured question column.
+    """
     
     respondent = UserMinimalSerializer(read_only=True)
     form_title = serializers.CharField(source='form.title', read_only=True)
     completion_time = serializers.FloatField(read_only=True)
     answer_count = serializers.SerializerMethodField()
+    answer_previews = serializers.SerializerMethodField()
+    ip_address = serializers.CharField(read_only=True)
     
     class Meta:
         model = FormResponse
         fields = [
             'id', 'form', 'form_title', 'respondent', 'status',
-            'submitted_at', 'created_at', 'completion_time', 'answer_count'
+            'submitted_at', 'created_at', 'completion_time', 'answer_count',
+            'answer_previews', 'ip_address'
         ]
     
     def get_answer_count(self, obj):
+        """
+        Get the number of answers for this response.
+        
+        @param obj: FormResponse instance.
+        @return: Integer count of answers.
+        """
         return obj.answers.count()
+    
+    def get_answer_previews(self, obj):
+        """
+        Get answer display values for configured question columns.
+        
+        Uses prefetched answers when available. Returns a dict mapping
+        question_id (as string) to the display value for that answer.
+        
+        @param obj: FormResponse instance.
+        @return: Dict of question_id -> display_value.
+        """
+        question_ids = self.context.get('question_column_ids', [])
+        if not question_ids:
+            return {}
+        
+        # Use prefetched answers to avoid N+1 queries
+        previews = {}
+        for answer in obj.answers.all():
+            q_id = answer.question_id
+            if q_id in question_ids:
+                # Prefer display_label, then display_value, then value
+                display = answer.display_label or answer.display_value or answer.value or ''
+                # For checkbox/multi-select, show comma-separated values
+                if answer.values and isinstance(answer.values, list) and len(answer.values) > 0:
+                    if answer.display_label:
+                        display = answer.display_label
+                    else:
+                        display = ', '.join(str(v) for v in answer.values)
+                previews[str(q_id)] = display
+        
+        return previews
 
 
 class FormResponseDetailSerializer(serializers.ModelSerializer):

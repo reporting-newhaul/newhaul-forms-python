@@ -1,8 +1,9 @@
 #!/bin/bash
 # =============================================================================
 # Form Builder - Docker Entrypoint Script
-# Updated: 2026-02-09
+# Updated: 2026-02-10
 # Changes:
+# - Added safe migration: fake settings.0008 if email_templates table already exists (2026-02-10)
 # - Fix ownership on mounted volumes (media/static/logs) before starting app
 # - Use gosu to drop from root to formbuilder for gunicorn
 # =============================================================================
@@ -57,6 +58,58 @@ for i in range(max_retries):
             sys.exit(1)
 END
 
+echo ""
+
+# Fix out-of-sync migrations (table exists but migration not recorded)
+echo "Checking migration state..."
+gosu formbuilder python << 'END'
+import MySQLdb
+from os import environ
+
+try:
+    conn = MySQLdb.connect(
+        host=environ.get('DB_HOST', 'localhost'),
+        user=environ.get('DB_USER', 'root'),
+        password=environ.get('DB_PASSWORD', ''),
+        port=int(environ.get('DB_PORT', '3306')),
+        database=environ.get('DB_NAME', 'form-builder'),
+        connect_timeout=5
+    )
+    cursor = conn.cursor()
+
+    # List of migrations to fake if the table already exists
+    # Format: (app_label, migration_name, table_name)
+    fix_list = [
+        ('settings', '0008_add_email_template', 'email_templates'),
+    ]
+
+    for app, migration, table in fix_list:
+        # Check if migration is already recorded
+        cursor.execute(
+            "SELECT 1 FROM django_migrations WHERE app=%s AND name=%s",
+            (app, migration)
+        )
+        if cursor.fetchone():
+            continue  # Already applied, skip
+
+        # Check if the table exists in the database
+        cursor.execute("SHOW TABLES LIKE %s", (table,))
+        if cursor.fetchone():
+            # Table exists but migration not recorded — fake it
+            cursor.execute(
+                "INSERT INTO django_migrations (app, name, applied) VALUES (%s, %s, NOW())",
+                (app, migration)
+            )
+            conn.commit()
+            print(f"  Faked {app}.{migration} (table '{table}' already exists)")
+        # else: table doesn't exist, let migrate create it normally
+
+    cursor.close()
+    conn.close()
+    print("✓ Migration state checked")
+except Exception as e:
+    print(f"  Migration state check skipped: {e}")
+END
 echo ""
 
 # Run database migrations

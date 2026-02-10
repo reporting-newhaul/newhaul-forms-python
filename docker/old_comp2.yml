@@ -1,0 +1,133 @@
+# =============================================================================
+# Form Builder - Docker Compose (Production)
+# Updated: 2026-01-16
+# Description: Production deployment for QNAP NAS with bind mounts to /share/docker/form-builder/
+# Changes: 
+# - v1.24 - Added admin-exempt throttling (staff/superusers bypass rate limits)
+# - v1.23 - Added execution conditions UI for database actions & webhooks + enhanced logging
+# - v1.22 - Added smart empty value filtering for database actions (fixes INT/DATE insertion errors)
+# - v1.20 - Added https://forms.newhaul.com.au domain support via NPM
+# - v1.17 - Added section ID mapping for logic rules to fix foreign key constraint errors
+# =============================================================================
+
+services:
+  # ==========================================================================
+  # Django Application
+  # ==========================================================================
+  app:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: cfardella/form-builder:v1.24
+    container_name: form-builder
+    env_file:
+      - .env
+    restart: unless-stopped
+    #network_mode: host  # CRITICAL for QNAP → on-prem DB access
+    networks:
+        - forms-network
+        - public
+    volumes:
+      - app-static:/app/static
+      - app-media:/app/media
+      - app-logs:/app/logs
+    depends_on:
+      redis:
+        condition: service_started
+    # No custom network when using network_mode: host
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # ==========================================================================
+  # Nginx Reverse Proxy (HTTP Only)
+  # ==========================================================================
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: formbuilder-nginx
+    restart: unless-stopped
+    #network_mode: host  # CRITICAL for QNAP → same network as app
+    networks:
+        - forms-network
+    volumes:
+      - nginx:/etc/nginx
+      - nginx-static:/app/static:ro
+      - nginx-media:/app/media:ro
+    depends_on:
+      - app
+    environment:
+      - TZ=Australia/Perth
+    # No port mapping when using network_mode: host (direct host network access)
+    # Nginx listens on port 8088 (HTTP only - no redirects)
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8088/health/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ==========================================================================
+  # Redis Cache
+  # ==========================================================================
+  redis:
+    image: redis:7-alpine
+    container_name: formbuilder-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    networks:
+        - forms-network
+    volumes:
+      - redis:/data
+    environment:
+      - TZ=Australia/Perth
+    #ports:
+    #  - "6379:6379"  # Expose on localhost for app to reach via host network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+# ==========================================================================
+# Networks (Not used when network_mode: host)
+# ==========================================================================
+# networks:
+#   formbuilder-network:
+#     driver: bridge
+
+# ==========================================================================
+# Volumes (Using bind mounts to QNAP /share/docker/form-builder/ - No named volumes)
+# ==========================================================================
+# All volumes are bind-mounted to /share/docker/form-builder/ on QNAP NAS:
+#   - /share/docker/form-builder/static  → Static files (CSS, JS)
+#   - /share/docker/form-builder/media   → User uploads
+#   - /share/docker/form-builder/logs    → Application logs
+#   - /share/docker/form-builder/redis   → Redis persistence
+#
+# Create these directories on QNAP before deployment:
+#   mkdir -p /share/docker/form-builder/{static,media,logs,redis}
+#   chmod -R 755 /share/docker/form-builder/
+
+volumes:
+  app-static:
+    driver: local
+  app-media:
+    driver: local
+  app-logs:
+    driver: local
+  nginx:
+    driver: local
+  nginx-static:
+    driver: local
+  nginx-media:
+    driver: local
+  redis:
+    driver: local
+
+networks:
+  forms-network:
+    driver: bridge
+  public:
+    driver: bridge

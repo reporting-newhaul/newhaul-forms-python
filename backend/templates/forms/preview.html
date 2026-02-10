@@ -1,6 +1,11 @@
 <!-- =============================================================================
      Form Builder - Form Preview
-     Created: 2025-12-07
+     Updated: 2026-02-09
+     Changes:
+     - Fixed question labels not rendering (field is 'label' not 'text')
+     - Added proper rendering for all question types (radio, checkbox, dropdown, etc.)
+     - Made back link conditional: viewers go to forms list, editors go to edit page
+     - Added description/help text rendering for questions
      Description: Full-page form preview with mode toggle
 ============================================================================= -->
 {% extends 'base.html' %}
@@ -12,7 +17,7 @@
 {% block header %}
 <header class="h-14 bg-white border-b border-gray-200 flex items-center justify-between px-4">
     <div class="flex items-center gap-4">
-        <a href="{% url 'forms-edit' form.id %}" class="p-2 text-gray-500 hover:text-gray-700 rounded-lg hover:bg-gray-100">
+        <a href="{% url 'forms-list' %}" class="p-2 text-gray-500 hover:text-gray-700 rounded-lg hover:bg-gray-100">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/>
             </svg>
@@ -21,58 +26,252 @@
     </div>
     
     <div class="flex items-center gap-2">
-        <!-- Mode toggle -->
-        <div x-data="{ mode: '{{ form.mode }}' }" class="flex items-center gap-2 bg-gray-100 rounded-lg p-1">
-            <button @click="mode = 'traditional'" 
-                    :class="mode === 'traditional' ? 'bg-white shadow-sm' : ''"
-                    class="px-3 py-1 text-sm font-medium rounded-md transition-colors">
-                Traditional
-            </button>
-            <button @click="mode = 'conversational'"
-                    :class="mode === 'conversational' ? 'bg-white shadow-sm' : ''"
-                    class="px-3 py-1 text-sm font-medium rounded-md transition-colors">
-                Conversational
-            </button>
-        </div>
-        
+        {% if user.role == 'admin' or user.role == 'designer' %}
         <a href="{% url 'forms-edit' form.id %}" 
            class="px-4 py-1.5 text-sm font-medium text-white bg-primary-600 rounded-lg hover:bg-primary-700">
             Back to Editor
         </a>
+        {% else %}
+        <a href="{% url 'forms-list' %}" 
+           class="px-4 py-1.5 text-sm font-medium text-white bg-primary-600 rounded-lg hover:bg-primary-700">
+            Back to Forms
+        </a>
+        {% endif %}
     </div>
 </header>
 {% endblock %}
 
 {% block content %}
 <div class="max-w-2xl mx-auto" x-data="formPreview({{ form_id }})">
-    <div class="bg-white rounded-xl shadow-lg">
-        <!-- Form content will be loaded via API -->
-        <div class="p-8">
-            <h1 class="text-2xl font-bold text-gray-900 mb-2" x-text="form.title">{{ form.title }}</h1>
-            <p class="text-gray-600 mb-8" x-text="form.description">{{ form.description }}</p>
-            
-            <!-- Questions preview -->
-            <template x-for="section in form.sections" :key="section.id">
-                <div class="mb-8">
-                    <h2 class="text-lg font-semibold text-gray-800 mb-4" x-text="section.title"></h2>
-                    <template x-for="question in section.questions" :key="question.id">
-                        <div class="mb-6">
-                            <label class="block text-sm font-medium text-gray-700 mb-2">
-                                <span x-text="question.text"></span>
-                                <span x-show="question.is_required" class="text-red-500 ml-1">*</span>
-                            </label>
-                            <!-- Render based on type -->
-                            <input type="text" disabled class="w-full px-3 py-2 border border-gray-300 rounded-lg bg-gray-50">
-                        </div>
-                    </template>
-                </div>
-            </template>
-            
-            <button disabled class="w-full py-3 bg-primary-600 text-white font-medium rounded-lg opacity-75">
-                Submit (Preview)
-            </button>
+    <!-- Loading state -->
+    <template x-if="loading">
+        <div class="bg-white rounded-xl shadow-lg p-8 text-center">
+            <svg class="animate-spin h-8 w-8 text-primary-600 mx-auto mb-4" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+            </svg>
+            <p class="text-gray-500">Loading form preview...</p>
         </div>
-    </div>
+    </template>
+
+    <template x-if="!loading">
+        <div class="bg-white rounded-xl shadow-lg">
+            <div class="p-8">
+                <h1 class="text-2xl font-bold text-gray-900 mb-2" x-text="form.title"></h1>
+                <p class="text-gray-600 mb-8" x-show="form.description" x-text="form.description"></p>
+                
+                <!-- Sections -->
+                <template x-for="section in form.sections" :key="section.id">
+                    <div class="mb-8">
+                        <h2 class="text-lg font-semibold text-gray-800 mb-4" x-text="section.title"></h2>
+                        <p class="text-sm text-gray-500 mb-4" x-show="section.description" x-text="section.description"></p>
+                        
+                        <template x-for="question in section.questions" :key="question.id">
+                            <div class="mb-6">
+                                <!-- Content blocks (no label wrapper) -->
+                                <template x-if="question.type === 'section_header'">
+                                    <div>
+                                        <h3 class="text-base font-semibold text-gray-800" x-text="question.label"></h3>
+                                        <p class="text-sm text-gray-500 mt-1" x-show="question.description" x-text="question.description"></p>
+                                    </div>
+                                </template>
+                                <template x-if="question.type === 'content_image'">
+                                    <div>
+                                        <img :src="question.config?.image_url" class="max-w-full rounded-lg" x-show="question.config?.image_url">
+                                        <p class="text-sm text-gray-500 mt-1" x-show="question.description" x-text="question.description"></p>
+                                    </div>
+                                </template>
+                                <template x-if="question.type === 'content_video'">
+                                    <div>
+                                        <div class="bg-gray-100 rounded-lg p-8 text-center text-gray-400">
+                                            <svg class="w-12 h-12 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/>
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                                            </svg>
+                                            <span>Video Block</span>
+                                        </div>
+                                    </div>
+                                </template>
+
+                                <!-- Input fields with labels -->
+                                <template x-if="!['section_header', 'content_image', 'content_video'].includes(question.type)">
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                                            <span x-text="question.label"></span>
+                                            <span x-show="question.required" class="text-red-500 ml-1">*</span>
+                                        </label>
+                                        <p class="text-xs text-gray-400 mb-2" x-show="question.description" x-text="question.description"></p>
+
+                                        <!-- Short text -->
+                                        <template x-if="question.type === 'text_short'">
+                                            <input type="text" disabled 
+                                                   :placeholder="question.config?.placeholder || 'Short text answer'"
+                                                   class="w-full px-3 py-2 border border-gray-300 rounded-lg bg-gray-50 text-gray-400">
+                                        </template>
+
+                                        <!-- Long text -->
+                                        <template x-if="question.type === 'text_long'">
+                                            <textarea disabled rows="3"
+                                                      :placeholder="question.config?.placeholder || 'Long text answer'"
+                                                      class="w-full px-3 py-2 border border-gray-300 rounded-lg bg-gray-50 text-gray-400"></textarea>
+                                        </template>
+
+                                        <!-- Number -->
+                                        <template x-if="question.type === 'number'">
+                                            <input type="number" disabled 
+                                                   :placeholder="question.config?.placeholder || 'Number'"
+                                                   class="w-full px-3 py-2 border border-gray-300 rounded-lg bg-gray-50 text-gray-400">
+                                        </template>
+
+                                        <!-- Email -->
+                                        <template x-if="question.type === 'email'">
+                                            <input type="email" disabled 
+                                                   placeholder="email@example.com"
+                                                   class="w-full px-3 py-2 border border-gray-300 rounded-lg bg-gray-50 text-gray-400">
+                                        </template>
+
+                                        <!-- Phone -->
+                                        <template x-if="question.type === 'phone'">
+                                            <input type="tel" disabled 
+                                                   placeholder="Phone number"
+                                                   class="w-full px-3 py-2 border border-gray-300 rounded-lg bg-gray-50 text-gray-400">
+                                        </template>
+
+                                        <!-- Date -->
+                                        <template x-if="question.type === 'date'">
+                                            <input type="date" disabled 
+                                                   class="w-full px-3 py-2 border border-gray-300 rounded-lg bg-gray-50 text-gray-400">
+                                        </template>
+
+                                        <!-- Time -->
+                                        <template x-if="question.type === 'time'">
+                                            <input type="time" disabled 
+                                                   class="w-full px-3 py-2 border border-gray-300 rounded-lg bg-gray-50 text-gray-400">
+                                        </template>
+
+                                        <!-- Radio -->
+                                        <template x-if="question.type === 'radio'">
+                                            <div class="space-y-2">
+                                                <template x-for="option in question.options" :key="option.id">
+                                                    <label class="flex items-center gap-2">
+                                                        <input type="radio" disabled class="text-primary-600">
+                                                        <span class="text-sm text-gray-700" x-text="option.label"></span>
+                                                    </label>
+                                                </template>
+                                                <template x-if="!question.options || question.options.length === 0">
+                                                    <span class="text-sm text-gray-400 italic">No options defined</span>
+                                                </template>
+                                            </div>
+                                        </template>
+
+                                        <!-- Checkbox -->
+                                        <template x-if="question.type === 'checkbox'">
+                                            <div class="space-y-2">
+                                                <template x-for="option in question.options" :key="option.id">
+                                                    <label class="flex items-center gap-2">
+                                                        <input type="checkbox" disabled class="text-primary-600 rounded">
+                                                        <span class="text-sm text-gray-700" x-text="option.label"></span>
+                                                    </label>
+                                                </template>
+                                                <template x-if="!question.options || question.options.length === 0">
+                                                    <span class="text-sm text-gray-400 italic">No options defined</span>
+                                                </template>
+                                            </div>
+                                        </template>
+
+                                        <!-- Dropdown / Dynamic Dropdown / Cascading Dropdown -->
+                                        <template x-if="['dropdown', 'dropdown_dynamic', 'dropdown_cascade'].includes(question.type)">
+                                            <select disabled class="w-full px-3 py-2 border border-gray-300 rounded-lg bg-gray-50 text-gray-400">
+                                                <option x-text="question.config?.placeholder || 'Select an option'"></option>
+                                                <template x-for="option in question.options" :key="option.id">
+                                                    <option x-text="option.label"></option>
+                                                </template>
+                                            </select>
+                                        </template>
+
+                                        <!-- Image Choice -->
+                                        <template x-if="question.type === 'image_choice'">
+                                            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                                                <template x-for="option in question.options" :key="option.id">
+                                                    <div class="border border-gray-200 rounded-lg p-2 text-center opacity-75">
+                                                        <img :src="option.image_url" class="w-full h-20 object-cover rounded mb-1" x-show="option.image_url">
+                                                        <span class="text-xs text-gray-600" x-text="option.label"></span>
+                                                    </div>
+                                                </template>
+                                            </div>
+                                        </template>
+
+                                        <!-- Slider -->
+                                        <template x-if="question.type === 'slider'">
+                                            <div>
+                                                <input type="range" disabled 
+                                                       :min="question.config?.min || 0" 
+                                                       :max="question.config?.max || 100"
+                                                       class="w-full">
+                                                <div class="flex justify-between text-xs text-gray-400 mt-1">
+                                                    <span x-text="question.config?.min_label || question.config?.min || 0"></span>
+                                                    <span x-text="question.config?.max_label || question.config?.max || 100"></span>
+                                                </div>
+                                            </div>
+                                        </template>
+
+                                        <!-- Signature -->
+                                        <template x-if="question.type === 'signature'">
+                                            <div class="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center bg-gray-50">
+                                                <svg class="w-8 h-8 mx-auto text-gray-300 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/>
+                                                </svg>
+                                                <span class="text-sm text-gray-400">Signature area</span>
+                                            </div>
+                                        </template>
+
+                                        <!-- File Upload -->
+                                        <template x-if="question.type === 'file_upload'">
+                                            <div class="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center bg-gray-50">
+                                                <svg class="w-8 h-8 mx-auto text-gray-300 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+                                                </svg>
+                                                <span class="text-sm text-gray-400">Click or drag to upload</span>
+                                            </div>
+                                        </template>
+
+                                        <!-- Geolocation -->
+                                        <template x-if="question.type === 'geolocation'">
+                                            <div class="border border-gray-300 rounded-lg p-6 text-center bg-gray-50">
+                                                <svg class="w-8 h-8 mx-auto text-gray-300 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/>
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/>
+                                                </svg>
+                                                <span class="text-sm text-gray-400">Location picker</span>
+                                            </div>
+                                        </template>
+
+                                        <!-- Matrix -->
+                                        <template x-if="question.type === 'matrix'">
+                                            <div class="border border-gray-200 rounded-lg p-4 bg-gray-50 text-center">
+                                                <span class="text-sm text-gray-400">Matrix / Rating Grid</span>
+                                            </div>
+                                        </template>
+
+                                        <!-- Input Table -->
+                                        <template x-if="question.type === 'input_table'">
+                                            <div class="border border-gray-200 rounded-lg p-4 bg-gray-50 text-center">
+                                                <span class="text-sm text-gray-400">Input Table</span>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </template>
+                            </div>
+                        </template>
+                    </div>
+                </template>
+                
+                <button disabled class="w-full py-3 bg-primary-600 text-white font-medium rounded-lg opacity-75 cursor-not-allowed">
+                    Submit (Preview)
+                </button>
+            </div>
+        </div>
+    </template>
 </div>
 {% endblock %}
 
@@ -81,6 +280,7 @@
 function formPreview(formId) {
     return {
         form: { title: '', description: '', sections: [] },
+        loading: true,
         
         async init() {
             try {
@@ -88,6 +288,8 @@ function formPreview(formId) {
                 this.form = response.data;
             } catch (error) {
                 showToast(error.message, 'error');
+            } finally {
+                this.loading = false;
             }
         }
     };

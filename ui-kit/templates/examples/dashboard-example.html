@@ -1,0 +1,124 @@
+{% extends 'base.html' %}
+
+{% block title %}Dashboard - My App{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+
+{% block header_actions %}
+<a href="#" 
+   class="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors">
+    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+    </svg>
+    New Item
+</a>
+{% endblock %}
+
+{% block content %}
+<div x-data="dashboard()" x-init="init()">
+    <!-- Stats Overview -->
+    <div class="mb-8">
+        <h2 class="text-lg font-semibold text-gray-900 mb-4">Overview</h2>
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            {% include 'components/stat-card.html' with icon='users' label='Total Users' value=150 color='blue' %}
+            {% include 'components/stat-card.html' with icon='check' label='Active' value=45 color='green' %}
+            {% include 'components/stat-card.html' with icon='clock' label='Pending' value=12 color='yellow' %}
+            {% include 'components/stat-card.html' with icon='trending-up' label='Growth' value=23 suffix='%' color='purple' %}
+        </div>
+    </div>
+    
+    <!-- Recent Items Table -->
+    <div>
+        <div class="flex items-center justify-between mb-4">
+            <h2 class="text-lg font-semibold text-gray-900">Recent Items</h2>
+            <a href="#" class="text-sm text-primary-600 hover:text-primary-700 font-medium">
+                View All →
+            </a>
+        </div>
+        
+        <!-- Loading state -->
+        <div x-show="loading" class="flex justify-center py-12">
+            <svg class="animate-spin h-8 w-8 text-primary-600" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+        </div>
+        
+        <!-- Data table -->
+        <div x-show="!loading" x-cloak class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Name</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Date</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-200">
+                        <template x-for="item in items" :key="item.id">
+                            <tr class="hover:bg-gray-50">
+                                <td class="px-6 py-4 text-sm font-medium text-gray-900" x-text="item.name"></td>
+                                <td class="px-6 py-4">
+                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
+                                          :class="{
+                                              'bg-green-100 text-green-800': item.status === 'active',
+                                              'bg-gray-100 text-gray-800': item.status === 'inactive',
+                                              'bg-yellow-100 text-yellow-800': item.status === 'pending'
+                                          }"
+                                          x-text="item.status.charAt(0).toUpperCase() + item.status.slice(1)">
+                                    </span>
+                                </td>
+                                <td class="px-6 py-4 text-sm text-gray-500" x-text="item.date"></td>
+                                <td class="px-6 py-4">
+                                    <div class="flex items-center gap-3">
+                                        <a href="#" class="text-sm text-primary-600 hover:text-primary-700 font-medium">Edit</a>
+                                        <a href="#" @click.prevent="deleteItem(item.id)" class="text-sm text-red-600 hover:text-red-700 font-medium">Delete</a>
+                                    </div>
+                                </td>
+                            </tr>
+                        </template>
+                        
+                        <!-- Empty state -->
+                        <tr x-show="!loading && items.length === 0">
+                            <td colspan="4" class="px-6 py-12">
+                                {% include 'components/empty-state.html' with icon='document' message='No items found' submessage='Get started by creating your first item' action_url='#' action_text='Create Item' %}
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function dashboard() {
+    return {
+        loading: true,
+        items: [],
+        
+        init() {
+            // Simulate loading data
+            setTimeout(() => {
+                this.items = [
+                    { id: 1, name: 'Sample Item 1', status: 'active', date: '2026-01-15' },
+                    { id: 2, name: 'Sample Item 2', status: 'pending', date: '2026-01-14' },
+                    { id: 3, name: 'Sample Item 3', status: 'active', date: '2026-01-13' },
+                ];
+                this.loading = false;
+            }, 1000);
+        },
+        
+        deleteItem(id) {
+            if (confirm('Are you sure you want to delete this item?')) {
+                this.items = this.items.filter(item => item.id !== id);
+                showToast('Item deleted successfully', 'success');
+            }
+        }
+    };
+}
+</script>
+{% endblock %}

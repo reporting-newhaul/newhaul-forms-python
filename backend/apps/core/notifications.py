@@ -1,6 +1,6 @@
 # =============================================================================
 # Form Builder - Notification Service
-# Updated: 2026-01-11
+# Updated: 2026-02-10
 # Description: Service for processing and sending form submission notifications
 # Features:
 # - Multiple notifications per form with conditional logic
@@ -10,6 +10,13 @@
 # - File attachment support for uploaded files
 # - Conditional blocks within email content (Gravity Forms-style)
 # Changes:
+# - SMTP connection reuse across notifications per submission (2026-02-10)
+#   * process_form_notifications() opens one shared SMTP connection
+#   * All sendable notifications share the connection, avoiding repeated handshakes
+#   * Falls back to per-send connections if shared connection fails to open
+# - Retry with exponential backoff for transient SMTP errors (2026-02-10)
+#   * Transient 4xx errors and connection drops are retried up to 3 times
+#   * Handled in email.py send() method, transparent to notification logic
 # - Use stored display_label for email notifications instead of datasource lookup (2026-01-11)
 #   * _format_answer_value now queries ResponseAnswer.display_label first
 #   * Falls back to get_option_label only for old data
@@ -61,12 +68,13 @@ Usage:
 import logging
 import os
 import re
+import time
 from typing import Dict, Any, List, Optional, Tuple
 from datetime import datetime
 from django.conf import settings
 from django.utils import timezone
 
-from .email import send_template_email, send_email
+from .email import send_template_email, send_email, get_smtp_connection
 
 logger = logging.getLogger(__name__)
 
@@ -907,7 +915,7 @@ def get_response_attachments(response) -> List[Tuple[str, bytes, str]]:
     return attachments
 
 
-def send_notification(notification: Dict[str, Any], form, response, answers: Dict[int, Any]) -> Dict[str, Any]:
+def send_notification(notification: Dict[str, Any], form, response, answers: Dict[int, Any], connection=None) -> Dict[str, Any]:
     """
     Send a single notification email and log the result.
     
@@ -915,6 +923,7 @@ def send_notification(notification: Dict[str, Any], form, response, answers: Dic
     @param form: Form instance
     @param response: FormResponse instance
     @param answers: Form answers
+    @param connection: Optional reusable SMTP connection for batch sending
     @return: Dict with 'success' boolean and 'log' NotificationLog instance
     """
     from apps.responses.models import NotificationLog, NotificationStatus
@@ -936,12 +945,23 @@ def send_notification(notification: Dict[str, Any], form, response, answers: Dic
     
     # Get recipients
     recipients = get_notification_recipients(notification, answers, questions)
+    send_to_type = notification.get('send_to_type', 'email')
+    
+    logger.debug(
+        f"[NOTIF-SEND] '{notification.get('name')}': send_to_type={send_to_type}, "
+        f"resolved_recipients={recipients}, log_id={log.id}"
+    )
     
     if not recipients:
         log.status = NotificationStatus.SKIPPED
-        log.skip_reason = 'No valid recipients found'
+        log.skip_reason = f'No valid recipients found (send_to_type={send_to_type})'
         log.save()
-        logger.warning(f"No recipients for notification '{notification.get('name')}' on form {form.id}")
+        logger.warning(
+            f"[NOTIF-SEND] No recipients for notification '{notification.get('name')}' "
+            f"on form {form.id} (send_to_type={send_to_type}, "
+            f"send_to_email='{notification.get('send_to_email', '')}', "
+            f"send_to_field={notification.get('send_to_field', '')})"
+        )
         return {'success': False, 'log': log}
     
     log.recipients = recipients
@@ -1044,11 +1064,21 @@ def send_notification(notification: Dict[str, Any], form, response, answers: Dic
         'attach_files': notification.get('attach_files', False),
         'attachments': attachment_names,
         'attachment_count': len(attachments),
-        'send_to_type': notification.get('send_to_type', 'email')
+        'send_to_type': send_to_type,
+        'shared_connection': connection is not None,
     }
+    
+    logger.debug(
+        f"[NOTIF-SEND] '{notification.get('name')}': from={from_address}, "
+        f"to={recipients}, cc={cc_list}, bcc={bcc_list}, "
+        f"reply_to={reply_to or 'none'}, attachments={len(attachments)}, "
+        f"shared_connection={connection is not None}"
+    )
     
     try:
         # Send email with proper To, CC, and BCC separation
+        # Uses shared SMTP connection when provided (batch mode)
+        send_start = time.time()
         success = send_email(
             to=recipients,
             subject=subject,
@@ -1058,25 +1088,42 @@ def send_notification(notification: Dict[str, Any], form, response, answers: Dic
             reply_to=reply_to_list,
             cc=cc_list if cc_list else None,
             bcc=bcc_list if bcc_list else None,
-            attachments=attachments if attachments else None
+            attachments=attachments if attachments else None,
+            connection=connection
         )
+        send_elapsed = (time.time() - send_start) * 1000
         
         if success:
             log.status = NotificationStatus.SENT
             log.sent_at = timezone.now()
-            logger.info(f"Notification '{notification.get('name')}' sent to {recipients}")
+            log.metadata['send_duration_ms'] = round(send_elapsed)
+            logger.info(
+                f"[NOTIF-SEND] Notification '{notification.get('name')}' sent to {recipients} "
+                f"in {send_elapsed:.0f}ms (log_id={log.id})"
+            )
         else:
             log.status = NotificationStatus.FAILED
-            log.error_message = 'Email send returned False'
+            log.error_message = 'Email send returned False (fail_silently mode)'
+            log.metadata['send_duration_ms'] = round(send_elapsed)
+            logger.error(
+                f"[NOTIF-SEND] Notification '{notification.get('name')}' send returned False "
+                f"after {send_elapsed:.0f}ms (log_id={log.id})"
+            )
         
         log.save()
         return {'success': success, 'log': log}
         
     except Exception as e:
+        send_elapsed = (time.time() - send_start) * 1000
         log.status = NotificationStatus.FAILED
-        log.error_message = str(e)
+        log.error_message = f"{type(e).__name__}: {str(e)}"
+        log.metadata['send_duration_ms'] = round(send_elapsed)
+        log.metadata['error_type'] = type(e).__name__
         log.save()
-        logger.error(f"Failed to send notification '{notification.get('name')}': {e}")
+        logger.error(
+            f"[NOTIF-SEND] Notification '{notification.get('name')}' FAILED after {send_elapsed:.0f}ms: "
+            f"{type(e).__name__}: {e} (log_id={log.id}, recipients={recipients})"
+        )
         return {'success': False, 'log': log}
 
 
@@ -1110,13 +1157,14 @@ def process_form_notifications(form, response, answers: Dict[int, Any], event: s
     
     results['total'] = len(notifications)
     
+    # Count how many notifications will actually need to send (for connection reuse decision)
+    sendable_notifications = []
     for notification in notifications:
         name = notification.get('name', 'Unnamed')
         notification_event = notification.get('event', 'submission')
         
         # Check if notification is active
         if not notification.get('is_active', True):
-            # Log skipped notification
             log = NotificationLog.objects.create(
                 form=form,
                 response=response,
@@ -1178,28 +1226,87 @@ def process_form_notifications(form, response, answers: Dict[int, Any], event: s
                 results['log_ids'].append(log.id)
                 continue
         
-        # Send the notification
-        result = send_notification(notification, form, response, answers)
-        log = result.get('log')
-        
-        if log:
-            results['log_ids'].append(log.id)
-        
-        if result.get('success'):
-            results['sent'] += 1
-            results['details'].append({
-                'name': name,
-                'status': 'sent',
-                'log_id': log.id if log else None
-            })
-        else:
-            results['failed'] += 1
-            results['details'].append({
-                'name': name,
-                'status': 'failed',
-                'reason': log.error_message if log else 'Unknown error',
-                'log_id': log.id if log else None
-            })
+        # This notification passed all checks — queue it for sending
+        sendable_notifications.append(notification)
+    
+    # Open a single SMTP connection for all sendable notifications
+    # This avoids repeated EHLO/STARTTLS/AUTH handshakes per email
+    smtp_connection = None
+    if sendable_notifications:
+        logger.info(
+            f"[NOTIF] Form {form.id}: {len(sendable_notifications)} notification(s) to send, "
+            f"{results['skipped']} skipped. Opening shared SMTP connection..."
+        )
+        try:
+            conn_start = time.time()
+            smtp_connection = get_smtp_connection()
+            smtp_connection.open()
+            conn_elapsed = (time.time() - conn_start) * 1000
+            logger.info(
+                f"[NOTIF] Shared SMTP connection opened in {conn_elapsed:.0f}ms "
+                f"for {len(sendable_notifications)} notification(s)"
+            )
+        except Exception as e:
+            conn_elapsed = (time.time() - conn_start) * 1000
+            logger.warning(
+                f"[NOTIF] Failed to open shared SMTP connection after {conn_elapsed:.0f}ms "
+                f"({type(e).__name__}: {e}). Each notification will open its own connection."
+            )
+            smtp_connection = None
+    else:
+        logger.info(
+            f"[NOTIF] Form {form.id}: No sendable notifications "
+            f"({results['skipped']} skipped, {results['total']} total)"
+        )
+    
+    try:
+        for idx, notification in enumerate(sendable_notifications, 1):
+            name = notification.get('name', 'Unnamed')
+            logger.info(
+                f"[NOTIF] Sending notification {idx}/{len(sendable_notifications)}: "
+                f"'{name}' (shared_conn={'yes' if smtp_connection else 'no'})"
+            )
+            
+            notif_start = time.time()
+            result = send_notification(notification, form, response, answers, connection=smtp_connection)
+            notif_elapsed = (time.time() - notif_start) * 1000
+            log = result.get('log')
+            
+            if log:
+                results['log_ids'].append(log.id)
+            
+            if result.get('success'):
+                results['sent'] += 1
+                results['details'].append({
+                    'name': name,
+                    'status': 'sent',
+                    'log_id': log.id if log else None
+                })
+                logger.info(
+                    f"[NOTIF] Notification '{name}' sent successfully in {notif_elapsed:.0f}ms "
+                    f"(log_id={log.id if log else 'N/A'})"
+                )
+            else:
+                results['failed'] += 1
+                error_reason = log.error_message if log else 'Unknown error'
+                results['details'].append({
+                    'name': name,
+                    'status': 'failed',
+                    'reason': error_reason,
+                    'log_id': log.id if log else None
+                })
+                logger.error(
+                    f"[NOTIF] Notification '{name}' FAILED after {notif_elapsed:.0f}ms: "
+                    f"{error_reason} (log_id={log.id if log else 'N/A'})"
+                )
+    finally:
+        # Always close the shared SMTP connection
+        if smtp_connection:
+            try:
+                smtp_connection.close()
+                logger.info("[NOTIF] Shared SMTP connection closed")
+            except Exception as e:
+                logger.warning(f"[NOTIF] Error closing shared SMTP connection: {type(e).__name__}: {e}")
     
     logger.info(f"Form {form.id} notifications: {results['sent']} sent, {results['skipped']} skipped, {results['failed']} failed")
     

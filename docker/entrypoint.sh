@@ -1,8 +1,10 @@
 #!/bin/bash
 # =============================================================================
 # Form Builder - Docker Entrypoint Script
-# Created: 2026-01-12
-# Description: Initializes the application on container startup
+# Updated: 2026-02-09
+# Changes:
+# - Fix ownership on mounted volumes (media/static/logs) before starting app
+# - Use gosu to drop from root to formbuilder for gunicorn
 # =============================================================================
 
 set -e
@@ -12,9 +14,19 @@ echo "Form Builder - Starting Application"
 echo "=========================================="
 echo ""
 
+# --------------------------------------------------------
+# Fix volume permissions (runs as root before privilege drop)
+# Docker named volumes are created as root:root, but the app
+# runs as formbuilder — fix ownership on every startup.
+# --------------------------------------------------------
+echo "Fixing volume permissions..."
+chown -R formbuilder:formbuilder /app/media /app/static /app/logs 2>/dev/null || true
+echo "✓ Volume permissions fixed"
+echo ""
+
 # Wait for database to be ready
 echo "Waiting for database connection..."
-python << END
+gosu formbuilder python << END
 import sys
 import time
 import MySQLdb
@@ -49,19 +61,19 @@ echo ""
 
 # Run database migrations
 echo "Running database migrations..."
-python manage.py migrate --noinput
+gosu formbuilder python manage.py migrate --noinput
 echo "✓ Migrations completed"
 echo ""
 
-# Collect static files (don't clear - would fail on permission)
+# Collect static files
 echo "Collecting static files..."
-python manage.py collectstatic --noinput
+gosu formbuilder python manage.py collectstatic --noinput
 echo "✓ Static files collected"
 echo ""
 
 # Create cache table if it doesn't exist
 echo "Setting up cache table..."
-python manage.py createcachetable 2>/dev/null || true
+gosu formbuilder python manage.py createcachetable 2>/dev/null || true
 echo "✓ Cache table ready"
 echo ""
 
@@ -69,11 +81,11 @@ echo "=========================================="
 echo "✓ Initialization Complete"
 echo "=========================================="
 echo ""
-echo "Starting Gunicorn server..."
+echo "Starting Gunicorn server as formbuilder..."
 echo ""
 
-# Start gunicorn
-exec gunicorn \
+# Start gunicorn as formbuilder (drop privileges permanently)
+exec gosu formbuilder gunicorn \
     --bind 0.0.0.0:8000 \
     --workers 4 \
     --threads 2 \

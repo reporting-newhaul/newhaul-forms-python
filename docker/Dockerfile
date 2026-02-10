@@ -1,12 +1,14 @@
 # =============================================================================
 # Form Builder - Production Dockerfile
-# Updated: 2026-01-12
-# Description: Multi-stage build with automatic initialization on startup
-# Changes: Added entrypoint.sh for auto migrations and collectstatic
+# Updated: 2026-02-09
+# Changes:
+# - Install gosu for secure privilege dropping in entrypoint
+# - Removed USER directive so entrypoint runs as root to fix volume permissions
+# - Entrypoint now fixes permissions on mounted volumes then drops to formbuilder
 # =============================================================================
 
 # Stage 1: Build stage
-FROM python:3.12-slim as builder
+FROM python:3.12-slim AS builder
 
 WORKDIR /app
 
@@ -27,18 +29,20 @@ RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
 # Stage 2: Production stage
-FROM python:3.12-slim as production
+FROM python:3.12-slim AS production
 
 # Create non-root user
 RUN groupadd -r formbuilder && useradd -r -g formbuilder formbuilder
 
 WORKDIR /app
 
-# Install runtime dependencies only
+# Install runtime dependencies + gosu for privilege dropping
 RUN apt-get update && apt-get install -y \
     default-libmysqlclient-dev \
+    gosu \
     && rm -rf /var/lib/apt/lists/* \
-    && apt-get clean
+    && apt-get clean \
+    && gosu nobody true
 
 # Copy virtual environment from builder
 COPY --from=builder /opt/venv /opt/venv
@@ -60,8 +64,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     DJANGO_SETTINGS_MODULE=formbuilder.settings.production
 
-# Switch to non-root user (collectstatic runs in entrypoint)
-USER formbuilder
+# NOTE: No USER directive here — entrypoint runs as root to fix
+# volume permissions, then drops to formbuilder via gosu
 
 # Expose port
 EXPOSE 8000
@@ -70,5 +74,5 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/')" || exit 1
 
-# Run entrypoint script (handles migrations, collectstatic, and starts gunicorn)
+# Run entrypoint script (handles permissions, migrations, collectstatic, and starts gunicorn)
 ENTRYPOINT ["/app/entrypoint.sh"]

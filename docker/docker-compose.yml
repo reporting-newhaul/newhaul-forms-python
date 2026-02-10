@@ -1,8 +1,27 @@
 # =============================================================================
-# Form Builder - Docker Compose (Production)
-# Updated: 2026-01-15
-# Description: Production deployment for QNAP NAS with bind mounts to /share/docker/form-builder/
-# Changes: 
+# Form Builder - Docker Compose (Production with Proper Networks)
+# Updated: 2026-02-10
+# Description: Production deployment using Docker networks instead of host mode
+# Changes:
+# - v1.30 - SMTP connection reuse, retry with backoff, EMAIL_TIMEOUT (2026-02-10)
+#   * Added EMAIL_TIMEOUT=30s to prevent infinite hangs on transient SMTP errors
+#   * Shared SMTP connection for batch notification sends (fewer handshakes)
+#   * Automatic retry (3x exponential backoff) for transient 4xx SMTP errors
+#   * Enhanced email/notification logging with [SMTP-*] and [NOTIF-*] tags
+# - v1.29 - Allow viewers to see shared form responses + fix nginx healthcheck (2026-02-09)
+# - v1.28 - Fixed root-owned volume permissions breaking file uploads (2026-02-09)
+#   * Entrypoint now runs as root, fixes volume ownership, drops to formbuilder via gosu
+#   * Ensures /app/media, /app/static, /app/logs are owned by formbuilder on every startup
+# - v1.27 - Improved permission handling for file uploads (2026-02-09)
+#   * Enhanced directory creation with incremental permission checks
+#   * Automatic permission fixing attempts for existing directories
+#   * Better error messages with specific fix instructions
+# - v1.26 - Added comprehensive file upload debugging and error handling (2026-02-09)
+#   * Enhanced FileUploadView with detailed logging at each step
+#   * Added permission checks and clearer error messages
+#   * Added diagnostic scripts for troubleshooting upload issues
+# - v1.25 - Migrated from network_mode:host to proper Docker networks (public/internal)
+# - v1.24 - Added admin-exempt throttling (staff/superusers bypass rate limits)
 # - v1.23 - Added execution conditions UI for database actions & webhooks + enhanced logging
 # - v1.22 - Added smart empty value filtering for database actions (fixes INT/DATE insertion errors)
 # - v1.20 - Added https://forms.newhaul.com.au domain support via NPM
@@ -17,71 +36,23 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    image: cfardella/form-builder:v1.23
+    image: cfardella/form-builder:v1.30
     container_name: form-builder
+    env_file:
+      - .env
     restart: unless-stopped
-    network_mode: host  # CRITICAL for QNAP → on-prem DB access
-    environment:
-      - TZ=Australia/Perth
-      # Django Core
-      - DJANGO_SETTINGS_MODULE=formbuilder.settings.production
-      - SECRET_KEY=hello-there-this-is-a-secret-key
-      - DEBUG=False
-      - ALLOWED_HOSTS=forms.newhaul.com.au,10.187.128.17,localhost,127.0.0.1
-      - SITE_URL=https://forms.newhaul.com.au
-      - LOG_LEVEL=INFO
-      
-      # Database (External MySQL - Configure in .env)
-      - DB_NAME=form-builder
-      - DB_USER=form-builder
-      - DB_PASSWORD=b$$SqdZ1pA%Zr
-      - DB_HOST=10.187.128.17
-      
-      # Redis (using localhost with network_mode: host)
-      - REDIS_URL=redis://localhost:6379/0
-      
-      # Email Configuration
-      - EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
-      - EMAIL_HOST=smtp.office365.com
-      - EMAIL_PORT=587
-      - EMAIL_HOST_USER=smtp@newhaul.com.au
-      - EMAIL_HOST_PASSWORD=dvgvlcdrgnjystsc
-      - EMAIL_USE_TLS=True
-      - DEFAULT_FROM_EMAIL=smtp@newhaul.com.au
-      
-      # Security Settings (NPM handles SSL termination)
-      - SECURE_SSL_REDIRECT=False
-      - SESSION_COOKIE_SECURE=False
-      - CSRF_COOKIE_SECURE=False
-      - CSRF_TRUSTED_ORIGINS=https://forms.newhaul.com.au,http://10.187.128.17:8088
-      - CORS_ALLOWED_ORIGINS=https://forms.newhaul.com.au,http://10.187.128.17:8088
-      
-      # DataSource Encryption (CRITICAL!)
-      - DATASOURCE_ENCRYPTION_KEY=your-fernet-encryption-key-here
-      - DATASOURCE_DEFAULT_CACHE_TTL=300
-      - DATASOURCE_MAX_ROWS=1000
-      - DATASOURCE_QUERY_TIMEOUT=30
-      
-      # File Upload
-      - MAX_FILE_SIZE=5242880
-      - UPLOAD_DIR=/app/media
-      - ALLOWED_FILE_EXTENSIONS=jpg,jpeg,png,gif,webp,pdf,mp4,webm,mov
-      
-      # JWT Settings (Optional)
-      - JWT_ACCESS_TOKEN_LIFETIME_MINUTES=60
-      - JWT_REFRESH_TOKEN_LIFETIME_DAYS=7
-      
-      # Webhook Settings (Optional)
-      - WEBHOOK_MAX_RETRIES=5
-      - WEBHOOK_RETRY_DELAY_SECONDS=60
+    networks:
+      - public    # For external DB access (outbound to on-prem DB)
+      - internal  # For Redis communication
     volumes:
-      - /share/docker/form-builder/static:/app/static
-      - /share/docker/form-builder/media:/app/media
-      - /share/docker/form-builder/logs:/app/logs
+      - app-static:/app/static
+      - app-media:/app/media
+      - app-logs:/app/logs
     depends_on:
       redis:
         condition: service_started
-    # No custom network when using network_mode: host
+    expose:
+      - "8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/')"]
       interval: 30s
@@ -93,23 +64,26 @@ services:
   # Nginx Reverse Proxy (HTTP Only)
   # ==========================================================================
   nginx:
-    image: nginx:1.25-alpine
+    build:
+      context: ./nginx
+      dockerfile: Dockerfile
+    image: cfardella/formbuilder-nginx:v1.30
     container_name: formbuilder-nginx
     restart: unless-stopped
-    network_mode: host  # CRITICAL for QNAP → same network as app
+    networks:
+      - public
+      - internal
+    ports:
+      - "8088:80"
     volumes:
-      - /share/docker/form-builder/docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      - /share/docker/form-builder/docker/nginx/conf.d:/etc/nginx/conf.d:ro
-      - /share/docker/form-builder/static:/app/static:ro
-      - /share/docker/form-builder/media:/app/media:ro
+      - app-static:/app/static:ro
+      - app-media:/app/media:ro
     depends_on:
       - app
     environment:
       - TZ=Australia/Perth
-    # No port mapping when using network_mode: host (direct host network access)
-    # Nginx listens on port 8088 (HTTP only - no redirects)
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8088/health/"]
+      test: ["CMD-SHELL", "curl -f http://localhost:80/nginx-health || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -122,12 +96,14 @@ services:
     container_name: formbuilder-redis
     restart: unless-stopped
     command: redis-server --appendonly yes
+    networks:
+      - internal
     volumes:
-      - /share/docker/form-builder/redis:/data
+      - redis:/data
     environment:
       - TZ=Australia/Perth
-    ports:
-      - "6379:6379"  # Expose on localhost for app to reach via host network
+    expose:
+      - "6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 30s
@@ -135,21 +111,28 @@ services:
       retries: 3
 
 # ==========================================================================
-# Networks (Not used when network_mode: host)
+# Networks
 # ==========================================================================
-# networks:
-#   formbuilder-network:
-#     driver: bridge
+networks:
+  # Shared network for cross-container communication (newhaul-db, etc.)
+  public:
+    name: public
+    driver: bridge
+  
+  # Internal network - for app/redis communication
+  internal:
+    name: formbuilder-internal
+    driver: bridge
 
 # ==========================================================================
-# Volumes (Using bind mounts to QNAP /share/docker/form-builder/ - No named volumes)
+# Volumes
 # ==========================================================================
-# All volumes are bind-mounted to /share/docker/form-builder/ on QNAP NAS:
-#   - /share/docker/form-builder/static  → Static files (CSS, JS)
-#   - /share/docker/form-builder/media   → User uploads
-#   - /share/docker/form-builder/logs    → Application logs
-#   - /share/docker/form-builder/redis   → Redis persistence
-#
-# Create these directories on QNAP before deployment:
-#   mkdir -p /share/docker/form-builder/{static,media,logs,redis}
-#   chmod -R 755 /share/docker/form-builder/
+volumes:
+  app-static:
+    driver: local
+  app-media:
+    driver: local
+  app-logs:
+    driver: local
+  redis:
+    driver: local

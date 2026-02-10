@@ -1,0 +1,38 @@
+Form Builder UI Kit
+===================
+
+Version: 1.0.0
+Release Date: January 16, 2026
+Last Updated: 2026-01-16
+
+Tech Stack:
+-----------
+- Django 5.x+
+- Django REST Framework 3.14+
+- TailwindCSS 3.x (CDN)
+- Alpine.js 3.x (CDN)
+- Heroicons (inline SVG)
+
+Browser Support:
+---------------
+- Chrome 90+
+- Firefox 88+
+- Safari 14+
+- Edge 90+
+
+Features:
+---------
+- Responsive sidebar navigation
+- Dynamic theming system
+- Reusable UI components
+- JWT authentication helpers
+- Toast notifications
+- Data tables with sorting
+- Form elements styling
+- Mobile-first responsive design
+
+File Count: 17 files
+Total Size: ~150-200 KB
+
+License: Based on Form Builder Project
+Extracted: 2026-01-16

@@ -1,7 +1,10 @@
 # =============================================================================
 # Form Builder - Response Views
-# Updated: 2026-01-15
+# Updated: 2026-02-09
 # Changes:
+# - Allow viewers with shared form access to view responses (2026-02-09)
+#   * Changed FormResponseViewSet permission from IsDesigner to IsViewer
+#   * Updated get_queryset to include forms shared with user (view/edit)
 # - Added smart empty value filtering for database actions (2026-01-15)
 #   * Automatically skips empty strings/None values during INSERT/UPDATE
 #   * Prevents errors when inserting "" into INT/DATE columns
@@ -69,7 +72,7 @@ from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.filters import SearchFilter, OrderingFilter
 
 from apps.core.mixins import SuccessResponseMixin
-from apps.core.permissions import IsDesigner, IsAdmin
+from apps.core.permissions import IsDesigner, IsViewer, IsAdmin
 from apps.forms.models import Form, FormStatus, Question, QuestionType
 from .models import FormResponse, ResponseAnswer, FileUpload, ResponseStatus
 from .serializers import (
@@ -466,6 +469,7 @@ class FormResponseViewSet(SuccessResponseMixin, viewsets.ModelViewSet):
     ViewSet for form response management.
     
     For form designers/admins to view and manage responses.
+    Viewers with shared form access can view responses (read-only).
     
     Endpoints:
         GET    /api/forms/{form_id}/responses/          - List responses
@@ -480,7 +484,7 @@ class FormResponseViewSet(SuccessResponseMixin, viewsets.ModelViewSet):
         GET    /api/forms/{form_id}/responses/charts/       - Question charts
     """
     
-    permission_classes = [IsAuthenticated, IsDesigner]
+    permission_classes = [IsAuthenticated, IsViewer]
     filter_backends = [DjangoFilterBackend, OrderingFilter]
     filterset_fields = ['status']
     ordering_fields = ['id', 'created_at', 'submitted_at', 'status', 'respondent__email']
@@ -503,9 +507,12 @@ class FormResponseViewSet(SuccessResponseMixin, viewsets.ModelViewSet):
         if form_pk:
             queryset = queryset.filter(form_id=form_pk)
         
-        # Admin can see all, designers only their forms
+        # Admin can see all; others see owned forms + forms shared with them
         if user.role != 'admin':
-            queryset = queryset.filter(form__owner=user)
+            queryset = queryset.filter(
+                Q(form__owner=user) |
+                Q(form__shares__user=user, form__shares__permission__in=['view', 'edit'])
+            ).distinct()
         
         # Date range filtering
         date_from = self.request.query_params.get('date_from')
@@ -1776,8 +1783,14 @@ class FileUploadView(SuccessResponseMixin, APIView):
     """
     Endpoint for file uploads during form submission.
     
-    Updated: 2025-12-23
+    Updated: 2026-02-09
     Changes: 
+    - Improved permission handling with incremental directory creation and permission checks
+    - Automatic permission fixing attempts for existing directories
+    - Better error messages with specific fix instructions
+    - Added comprehensive error handling and logging for debugging production issues
+    - Added detailed logging at each step of the upload process
+    - Added permission checks and clearer error messages
     - Added response_id support for organizing files in response-specific folders
     - Added question-specific file size and type validation
     - Added SessionAuthentication for authenticated uploads
@@ -1795,117 +1808,339 @@ class FileUploadView(SuccessResponseMixin, APIView):
         @param slug: Form slug
         @return: JSON response with file upload details
         """
-        from apps.forms.models import Question
+        import traceback
         
-        form = get_object_or_404(Form, slug=slug, status=FormStatus.PUBLISHED)
+        upload_start = time.time()
+        logger.info(f"📤 [FILE-UPLOAD] Starting upload for form slug: {slug}")
         
-        file = request.FILES.get('file')
-        question_id = request.data.get('question_id')
-        response_id = request.data.get('response_id')
-        
-        if not file:
-            return Response(
-                {'success': False, 'error': {'code': 'no_file', 'message': 'No file provided.'}},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-        
-        # Get question-specific config if available
-        question_config = {}
-        if question_id:
-            try:
-                question = Question.objects.get(id=question_id)
-                question_config = question.config or {}
-            except Question.DoesNotExist:
-                pass
-        
-        # Determine max file size (question config takes priority, then settings, then default 5MB)
-        # Ensure max_size_mb is an integer (could be string from JSON config)
-        max_size_mb_raw = question_config.get('max_size', getattr(settings, 'MAX_FILE_SIZE_MB', 5))
         try:
-            max_size_mb = int(max_size_mb_raw)
-        except (ValueError, TypeError):
-            max_size_mb = 5  # Default to 5MB if invalid
-        max_size_bytes = max_size_mb * 1024 * 1024
-        
-        if file.size > max_size_bytes:
-            return Response(
-                {'success': False, 'error': {'code': 'file_too_large', 'message': f'File size exceeds maximum of {max_size_mb}MB.'}},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-        
-        # Get file extension
-        ext = file.name.rsplit('.', 1)[-1].lower() if '.' in file.name else ''
-        
-        # Determine allowed file types (question config takes priority)
-        question_allowed_types = question_config.get('allowed_types', None)
-        
-        if question_allowed_types:
-            # Parse allowed types from question config (can be array or comma-separated string)
-            if isinstance(question_allowed_types, str):
-                allowed_types = [t.strip().lower().lstrip('.') for t in question_allowed_types.split(',')]
+            from apps.forms.models import Question
+            
+            # Step 1: Get form
+            logger.info(f"📋 [FILE-UPLOAD] Looking up form: {slug}")
+            try:
+                form = Form.objects.get(slug=slug, status=FormStatus.PUBLISHED)
+                logger.info(f"✅ [FILE-UPLOAD] Form found: ID={form.id}, Title={form.title}")
+            except Form.DoesNotExist:
+                logger.error(f"❌ [FILE-UPLOAD] Form not found or not published: {slug}")
+                return Response(
+                    {'success': False, 'error': {'code': 'form_not_found', 'message': 'Form not found or not published.'}},
+                    status=status.HTTP_404_NOT_FOUND
+                )
+            
+            # Step 2: Get file from request
+            file = request.FILES.get('file')
+            question_id = request.data.get('question_id')
+            response_id = request.data.get('response_id')
+            
+            logger.info(f"📦 [FILE-UPLOAD] Request data - question_id: {question_id}, response_id: {response_id}")
+            logger.info(f"📦 [FILE-UPLOAD] FILES keys: {list(request.FILES.keys())}")
+            
+            if not file:
+                logger.warning(f"⚠️ [FILE-UPLOAD] No file in request.FILES")
+                return Response(
+                    {'success': False, 'error': {'code': 'no_file', 'message': 'No file provided.'}},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            
+            logger.info(f"📄 [FILE-UPLOAD] File received: name={file.name}, size={file.size} bytes, type={file.content_type}")
+            
+            # Step 3: Get question-specific config if available
+            question_config = {}
+            if question_id:
+                try:
+                    question = Question.objects.get(id=question_id)
+                    question_config = question.config or {}
+                    logger.info(f"⚙️ [FILE-UPLOAD] Question config loaded: {question_config}")
+                except Question.DoesNotExist:
+                    logger.warning(f"⚠️ [FILE-UPLOAD] Question not found: {question_id}")
+                    pass
+            
+            # Step 4: Validate file size
+            max_size_mb_raw = question_config.get('max_size', getattr(settings, 'MAX_FILE_SIZE_MB', 5))
+            try:
+                max_size_mb = int(max_size_mb_raw)
+            except (ValueError, TypeError):
+                max_size_mb = 5  # Default to 5MB if invalid
+            max_size_bytes = max_size_mb * 1024 * 1024
+            
+            logger.info(f"📏 [FILE-UPLOAD] Max size: {max_size_mb}MB ({max_size_bytes} bytes), File size: {file.size} bytes")
+            
+            if file.size > max_size_bytes:
+                logger.warning(f"⚠️ [FILE-UPLOAD] File too large: {file.size} > {max_size_bytes}")
+                return Response(
+                    {'success': False, 'error': {'code': 'file_too_large', 'message': f'File size exceeds maximum of {max_size_mb}MB.'}},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            
+            # Step 5: Validate file type
+            ext = file.name.rsplit('.', 1)[-1].lower() if '.' in file.name else ''
+            logger.info(f"🔍 [FILE-UPLOAD] File extension: {ext}")
+            
+            question_allowed_types = question_config.get('allowed_types', None)
+            
+            if question_allowed_types:
+                if isinstance(question_allowed_types, str):
+                    allowed_types = [t.strip().lower().lstrip('.') for t in question_allowed_types.split(',')]
+                else:
+                    allowed_types = [t.strip().lower().lstrip('.') for t in question_allowed_types]
+                
+                allowed_extensions = [t for t in allowed_types if '/' not in t and t != '*']
+                logger.info(f"✅ [FILE-UPLOAD] Question allowed extensions: {allowed_extensions}")
+                
+                if allowed_extensions and ext not in allowed_extensions:
+                    logger.warning(f"⚠️ [FILE-UPLOAD] Invalid file type: .{ext} not in {allowed_extensions}")
+                    return Response(
+                        {'success': False, 'error': {
+                            'code': 'invalid_file_type', 
+                            'message': f'File type .{ext} is not allowed. Allowed types: {", ".join(allowed_extensions)}'
+                        }},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
             else:
-                allowed_types = [t.strip().lower().lstrip('.') for t in question_allowed_types]
+                allowed_extensions = getattr(settings, 'ALLOWED_FILE_EXTENSIONS', ['jpg', 'jpeg', 'png', 'gif', 'pdf', 'doc', 'docx', 'xls', 'xlsx'])
+                logger.info(f"✅ [FILE-UPLOAD] Global allowed extensions: {allowed_extensions}")
+                
+                if ext not in allowed_extensions:
+                    logger.warning(f"⚠️ [FILE-UPLOAD] Invalid file type: .{ext} not in {allowed_extensions}")
+                    return Response(
+                        {'success': False, 'error': {'code': 'invalid_file_type', 'message': f'File type .{ext} is not allowed.'}},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
             
-            # Filter out wildcards and MIME types - only check extensions
-            allowed_extensions = [t for t in allowed_types if '/' not in t and t != '*']
+            # Step 6: Validate and get response if provided
+            response_obj = None
+            if response_id:
+                try:
+                    response_obj = FormResponse.objects.get(id=response_id, form=form)
+                    logger.info(f"✅ [FILE-UPLOAD] Response found: ID={response_obj.id}")
+                except FormResponse.DoesNotExist:
+                    logger.warning(f"⚠️ [FILE-UPLOAD] Response not found: {response_id}, will create folder without response subfolder")
+                    pass
             
-            # If there are specific extension restrictions, validate
-            if allowed_extensions and ext not in allowed_extensions:
+            # Step 7: Prepare file paths
+            file_uuid = uuid.uuid4()
+            stored_filename = f"{file_uuid}.{ext}"
+            
+            if response_obj:
+                upload_dir = os.path.join(settings.MEDIA_ROOT, 'responses', str(form.id), str(response_obj.id))
+                file_path = os.path.join('responses', str(form.id), str(response_obj.id), stored_filename)
+            else:
+                upload_dir = os.path.join(settings.MEDIA_ROOT, 'responses', str(form.id))
+                file_path = os.path.join('responses', str(form.id), stored_filename)
+            
+            full_path = os.path.join(settings.MEDIA_ROOT, file_path)
+            
+            logger.info(f"📁 [FILE-UPLOAD] MEDIA_ROOT: {settings.MEDIA_ROOT}")
+            logger.info(f"📁 [FILE-UPLOAD] Upload directory: {upload_dir}")
+            logger.info(f"📁 [FILE-UPLOAD] Full file path: {full_path}")
+            
+            # Step 8: Check MEDIA_ROOT exists and is writable
+            if not os.path.exists(settings.MEDIA_ROOT):
+                logger.error(f"❌ [FILE-UPLOAD] MEDIA_ROOT does not exist: {settings.MEDIA_ROOT}")
+                try:
+                    os.makedirs(settings.MEDIA_ROOT, exist_ok=True)
+                    logger.info(f"✅ [FILE-UPLOAD] Created MEDIA_ROOT: {settings.MEDIA_ROOT}")
+                except Exception as e:
+                    logger.error(f"❌ [FILE-UPLOAD] Failed to create MEDIA_ROOT: {e}")
+                    logger.error(f"📝 [FILE-UPLOAD] Traceback: {traceback.format_exc()}")
+                    return Response(
+                        {'success': False, 'error': {
+                            'code': 'storage_error',
+                            'message': f'Storage directory does not exist and could not be created. Path: {settings.MEDIA_ROOT}'
+                        }},
+                        status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                    )
+            
+            # Check if MEDIA_ROOT is writable
+            if not os.access(settings.MEDIA_ROOT, os.W_OK):
+                logger.error(f"❌ [FILE-UPLOAD] MEDIA_ROOT is not writable: {settings.MEDIA_ROOT}")
+                import stat
+                stat_info = os.stat(settings.MEDIA_ROOT)
+                logger.error(f"📝 [FILE-UPLOAD] MEDIA_ROOT permissions: {oct(stat_info.st_mode)}")
                 return Response(
                     {'success': False, 'error': {
-                        'code': 'invalid_file_type', 
-                        'message': f'File type .{ext} is not allowed. Allowed types: {", ".join(allowed_extensions)}'
+                        'code': 'permission_error',
+                        'message': f'Storage directory is not writable. Path: {settings.MEDIA_ROOT}'
                     }},
-                    status=status.HTTP_400_BAD_REQUEST
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR
                 )
-        else:
-            # Fall back to global settings
-            allowed_extensions = getattr(settings, 'ALLOWED_FILE_EXTENSIONS', ['jpg', 'jpeg', 'png', 'gif', 'pdf', 'doc', 'docx', 'xls', 'xlsx'])
             
-            if ext not in allowed_extensions:
-                return Response(
-                    {'success': False, 'error': {'code': 'invalid_file_type', 'message': f'File type .{ext} is not allowed.'}},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-        
-        # Validate and get response if provided
-        response_obj = None
-        if response_id:
+            # Step 9: Create upload directory with proper permissions
+            logger.info(f"📁 [FILE-UPLOAD] Creating upload directory: {upload_dir}")
             try:
-                response_obj = FormResponse.objects.get(id=response_id, form=form)
-            except FormResponse.DoesNotExist:
-                pass  # Will create folder without response subfolder
-        
-        file_uuid = uuid.uuid4()
-        stored_filename = f"{file_uuid}.{ext}"
-        
-        # Create folder structure: responses/{form_id}/{response_id}/ or responses/{form_id}/
-        if response_obj:
-            upload_dir = os.path.join(settings.MEDIA_ROOT, 'responses', str(form.id), str(response_obj.id))
-            file_path = os.path.join('responses', str(form.id), str(response_obj.id), stored_filename)
-        else:
-            upload_dir = os.path.join(settings.MEDIA_ROOT, 'responses', str(form.id))
-            file_path = os.path.join('responses', str(form.id), stored_filename)
-        
-        os.makedirs(upload_dir, exist_ok=True)
-        full_path = os.path.join(settings.MEDIA_ROOT, file_path)
-        
-        md5 = hashlib.md5()
-        with open(full_path, 'wb') as dest:
-            for chunk in file.chunks():
-                md5.update(chunk)
-                dest.write(chunk)
-        
-        upload = FileUpload.objects.create(
-            response=response_obj,
-            question_id=question_id if question_id else None,
-            uploaded_by=request.user if request.user.is_authenticated else None,
-            original_filename=file.name,
-            stored_filename=stored_filename,
-            file_path=file_path,
-            file_size=file.size,
-            mime_type=file.content_type or 'application/octet-stream',
-            checksum=md5.hexdigest()
-        )
-        
-        return self.created_response(data=FileUploadSerializer(upload).data, message='File uploaded successfully.')
+                # Check and create parent directories one by one to handle permissions
+                # Normalize the path and build it up component by component
+                normalized_path = os.path.normpath(upload_dir)
+                path_parts = normalized_path.split(os.sep)
+                
+                # Build path incrementally, starting from root for absolute paths
+                if os.path.isabs(normalized_path):
+                    current_path = os.sep
+                else:
+                    current_path = ''
+                
+                for part in path_parts:
+                    if not part or part == '.':  # Skip empty parts and current dir
+                        continue
+                    current_path = os.path.join(current_path, part) if current_path else part
+                    
+                    # Check if this path component exists
+                    if not os.path.exists(current_path):
+                        logger.info(f"📁 [FILE-UPLOAD] Creating directory: {current_path}")
+                        try:
+                            os.makedirs(current_path, mode=0o755, exist_ok=True)
+                            logger.info(f"✅ [FILE-UPLOAD] Created: {current_path}")
+                        except PermissionError as pe:
+                            logger.error(f"❌ [FILE-UPLOAD] Permission denied creating: {current_path}")
+                            logger.error(f"📝 [FILE-UPLOAD] Error: {pe}")
+                            return Response(
+                                {'success': False, 'error': {
+                                    'code': 'permission_error',
+                                    'message': f'Permission denied creating directory: {current_path}. The directory may have been created by a different user. Please fix permissions on the media directory.'
+                                }},
+                                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                            )
+                    else:
+                        # Directory exists, check if writable
+                        if not os.access(current_path, os.W_OK):
+                            logger.warning(f"⚠️ [FILE-UPLOAD] Directory exists but not writable: {current_path}")
+                            import stat
+                            stat_info = os.stat(current_path)
+                            logger.warning(f"📝 [FILE-UPLOAD] Current permissions: {oct(stat_info.st_mode)}, owner: {stat_info.st_uid}:{stat_info.st_gid}")
+                            
+                            # Try to fix permissions (this will fail if we're not the owner, but worth trying)
+                            try:
+                                os.chmod(current_path, 0o755)
+                                logger.info(f"✅ [FILE-UPLOAD] Fixed permissions on: {current_path}")
+                            except PermissionError:
+                                logger.error(f"❌ [FILE-UPLOAD] Cannot fix permissions on: {current_path}")
+                                return Response(
+                                    {'success': False, 'error': {
+                                        'code': 'permission_error',
+                                        'message': f'Directory exists but is not writable: {current_path}. Please fix permissions on the media directory. Run: chmod -R 755 /app/media or chown -R formbuilder:formbuilder /app/media'
+                                    }},
+                                    status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                                )
+                
+                logger.info(f"✅ [FILE-UPLOAD] Upload directory ready: {upload_dir}")
+            except OSError as e:
+                logger.error(f"❌ [FILE-UPLOAD] Failed to create upload directory: {e}")
+                logger.error(f"📝 [FILE-UPLOAD] Traceback: {traceback.format_exc()}")
+                return Response(
+                    {'success': False, 'error': {
+                        'code': 'directory_creation_error',
+                        'message': f'Failed to create upload directory. Path: {upload_dir}, Error: {str(e)}'
+                    }},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                )
+            
+            # Final check if upload directory is writable
+            if not os.access(upload_dir, os.W_OK):
+                logger.error(f"❌ [FILE-UPLOAD] Upload directory is not writable: {upload_dir}")
+                import stat
+                stat_info = os.stat(upload_dir)
+                logger.error(f"📝 [FILE-UPLOAD] Upload directory permissions: {oct(stat_info.st_mode)}")
+                return Response(
+                    {'success': False, 'error': {
+                        'code': 'permission_error',
+                        'message': f'Upload directory is not writable. Path: {upload_dir}'
+                    }},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                )
+            
+            # Step 10: Write file to disk
+            logger.info(f"💾 [FILE-UPLOAD] Writing file to: {full_path}")
+            try:
+                md5 = hashlib.md5()
+                with open(full_path, 'wb') as dest:
+                    chunk_count = 0
+                    for chunk in file.chunks():
+                        md5.update(chunk)
+                        dest.write(chunk)
+                        chunk_count += 1
+                    logger.info(f"✅ [FILE-UPLOAD] File written successfully ({chunk_count} chunks)")
+            except IOError as e:
+                logger.error(f"❌ [FILE-UPLOAD] Failed to write file: {e}")
+                logger.error(f"📝 [FILE-UPLOAD] Traceback: {traceback.format_exc()}")
+                # Try to clean up partial file
+                try:
+                    if os.path.exists(full_path):
+                        os.remove(full_path)
+                        logger.info(f"🧹 [FILE-UPLOAD] Cleaned up partial file: {full_path}")
+                except:
+                    pass
+                return Response(
+                    {'success': False, 'error': {
+                        'code': 'file_write_error',
+                        'message': f'Failed to write file to disk. Path: {full_path}, Error: {str(e)}'
+                    }},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                )
+            
+            # Verify file was written
+            if not os.path.exists(full_path):
+                logger.error(f"❌ [FILE-UPLOAD] File does not exist after write: {full_path}")
+                return Response(
+                    {'success': False, 'error': {
+                        'code': 'file_write_error',
+                        'message': 'File was not written to disk.'
+                    }},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                )
+            
+            file_size_on_disk = os.path.getsize(full_path)
+            logger.info(f"✅ [FILE-UPLOAD] File verified on disk: {file_size_on_disk} bytes (expected {file.size} bytes)")
+            
+            if file_size_on_disk != file.size:
+                logger.warning(f"⚠️ [FILE-UPLOAD] File size mismatch: disk={file_size_on_disk}, expected={file.size}")
+            
+            # Step 11: Create database record
+            logger.info(f"💾 [FILE-UPLOAD] Creating FileUpload database record")
+            try:
+                upload = FileUpload.objects.create(
+                    response=response_obj,
+                    question_id=question_id if question_id else None,
+                    uploaded_by=request.user if request.user.is_authenticated else None,
+                    original_filename=file.name,
+                    stored_filename=stored_filename,
+                    file_path=file_path,
+                    file_size=file.size,
+                    mime_type=file.content_type or 'application/octet-stream',
+                    checksum=md5.hexdigest()
+                )
+                logger.info(f"✅ [FILE-UPLOAD] FileUpload record created: ID={upload.id}")
+            except Exception as e:
+                logger.error(f"❌ [FILE-UPLOAD] Failed to create FileUpload record: {e}")
+                logger.error(f"📝 [FILE-UPLOAD] Traceback: {traceback.format_exc()}")
+                # Try to clean up file
+                try:
+                    if os.path.exists(full_path):
+                        os.remove(full_path)
+                        logger.info(f"🧹 [FILE-UPLOAD] Cleaned up file after DB error: {full_path}")
+                except:
+                    pass
+                return Response(
+                    {'success': False, 'error': {
+                        'code': 'database_error',
+                        'message': f'Failed to save file record to database. Error: {str(e)}'
+                    }},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                )
+            
+            upload_time = (time.time() - upload_start) * 1000
+            logger.info(f"🎉 [FILE-UPLOAD] Upload completed successfully in {upload_time:.2f}ms")
+            
+            return self.created_response(data=FileUploadSerializer(upload).data, message='File uploaded successfully.')
+            
+        except Exception as e:
+            upload_time = (time.time() - upload_start) * 1000
+            logger.error(f"❌ [FILE-UPLOAD] Unexpected error after {upload_time:.2f}ms: {e}")
+            logger.error(f"📝 [FILE-UPLOAD] Traceback: {traceback.format_exc()}")
+            return Response(
+                {'success': False, 'error': {
+                    'code': 'upload_error',
+                    'message': f'An unexpected error occurred during file upload: {str(e)}'
+                }},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )

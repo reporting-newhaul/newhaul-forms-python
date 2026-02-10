@@ -1,12 +1,13 @@
 <!-- =============================================================================
      Form Builder - Forms List / Dashboard
-     Updated: 2025-12-08
+     Updated: 2026-02-09
      Changes: 
+     - Allow viewers with shared access to see Responses/Analytics links (2026-02-09)
      - Added form owner display on cards
      - Added form sharing functionality (share button in footer and dropdown menu, only for owners)
      - Share modal to manage user access with view/edit permissions
      - Autocomplete user search dropdown (search by name, surname, username, or email)
-     - Permission-based UI: Edit/Analytics/Responses only for owners and edit users
+     - Permission-based UI: Edit/Analytics/Responses for owners, edit, and view users
      - Admins (staff/superuser) always see share link and have full access
      - Added toggle between card view and table view with localStorage persistence
      Description: Dashboard showing owned and shared forms with search and filters
@@ -124,7 +125,7 @@
                 <div class="p-5 border-b border-gray-100">
                     <div class="flex items-start justify-between">
                         <div class="flex-1 min-w-0">
-                            <a :href="`/forms/${form.id}/edit/`">
+                            <a :href="form.user_permission === 'view' ? `/forms/${form.id}/preview/` : `/forms/${form.id}/edit/`">
                                 <h3 class="text-lg font-semibold text-gray-900 hover:text-primary-600 transition-colors truncate cursor-pointer" 
                                     x-text="form.title"></h3>
                             </a>
@@ -154,12 +155,12 @@
                                 <a :href="`/forms/${form.id}/preview/`" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
                                     Preview
                                 </a>
-                                <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin' || form.user_permission === 'edit'">
+                                <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin' || form.user_permission === 'edit' || form.user_permission === 'view'">
                                 <a :href="`/forms/${form.id}/responses/`" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
                                     Responses
                                 </a>
                                 </template>
-                                <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin' || form.user_permission === 'edit'">
+                                <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin' || form.user_permission === 'edit' || form.user_permission === 'view'">
                                 <a :href="`/forms/${form.id}/analytics/`" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
                                     Analytics
                                 </a>
@@ -228,13 +229,13 @@
                             Edit
                         </a>
                         </template>
-                        <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin' || form.user_permission === 'edit'">
+                        <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin' || form.user_permission === 'edit' || form.user_permission === 'view'">
                         <a :href="`/forms/${form.id}/responses/`" 
                            class="text-sm font-medium text-gray-600 hover:text-gray-700">
                             Responses
                         </a>
                         </template>
-                        <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin' || form.user_permission === 'edit'">
+                        <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin' || form.user_permission === 'edit' || form.user_permission === 'view'">
                         <a :href="`/forms/${form.id}/analytics/`" 
                            class="text-sm font-medium text-gray-600 hover:text-gray-700">
                             Analytics
@@ -327,7 +328,7 @@
                         <tr class="hover:bg-gray-50">
                             <td class="px-6 py-4">
                                 <div>
-                                    <a :href="`/forms/${form.id}/edit/`" 
+                                    <a :href="form.user_permission === 'view' ? `/forms/${form.id}/preview/` : `/forms/${form.id}/edit/`" 
                                        class="text-sm font-medium text-gray-900 hover:text-primary-600 transition-colors" 
                                        x-text="form.title"></a>
                                     <div class="text-sm text-gray-500 line-clamp-1" x-text="form.description || 'No description'"></div>
@@ -363,7 +364,7 @@
                                             Edit
                                         </a>
                                     </template>
-                                    <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin' || form.user_permission === 'edit'">
+                                    <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin' || form.user_permission === 'edit' || form.user_permission === 'view'">
                                         <a :href="`/forms/${form.id}/responses/`" class="text-gray-600 hover:text-gray-900">
                                             Responses
                                         </a>
@@ -397,12 +398,12 @@
                                             <a :href="`/forms/${form.id}/preview/`" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
                                                 Preview
                                             </a>
-                                            <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin' || form.user_permission === 'edit'">
+                                            <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin' || form.user_permission === 'edit' || form.user_permission === 'view'">
                                                 <a :href="`/forms/${form.id}/responses/`" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
                                                     Responses
                                                 </a>
                                             </template>
-                                            <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin' || form.user_permission === 'edit'">
+                                            <template x-if="form.user_permission === 'owner' || form.user_permission === 'admin' || form.user_permission === 'edit' || form.user_permission === 'view'">
                                                 <a :href="`/forms/${form.id}/analytics/`" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
                                                     Analytics
                                                 </a>

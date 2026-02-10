@@ -173,7 +173,8 @@ STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
 
 MEDIA_URL = config('MEDIA_URL', default='/media/')
 MEDIA_ROOT = config('UPLOAD_DIR', default=str(BASE_DIR / 'uploads'))
-MAX_FILE_SIZE = config('MAX_FILE_SIZE', default=5242880, cast=int)  # 5MB
+MAX_FILE_SIZE = config('MAX_FILE_SIZE', default=5242880, cast=int)  # 5MB in bytes
+MAX_FILE_SIZE_MB = config('MAX_FILE_SIZE_MB', default=5, cast=int)  # 5MB (for question config compatibility)
 ALLOWED_FILE_EXTENSIONS = config(
     'ALLOWED_FILE_EXTENSIONS',
     default='jpg,jpeg,png,gif,webp,pdf,mp4,webm,mov',
@@ -233,7 +234,7 @@ REST_FRAMEWORK = {
     'EXCEPTION_HANDLER': 'apps.core.exceptions.custom_exception_handler',
     'DEFAULT_THROTTLE_CLASSES': [
         'rest_framework.throttling.AnonRateThrottle',
-        'rest_framework.throttling.UserRateThrottle',
+        'apps.core.throttling.AdminExemptUserRateThrottle',
     ],
     'DEFAULT_THROTTLE_RATES': {
         'anon': '100/hour',
@@ -354,6 +355,7 @@ EMAIL_PORT = config('EMAIL_PORT', default=587, cast=int)
 EMAIL_USE_TLS = config('EMAIL_USE_TLS', default=True, cast=bool)
 EMAIL_HOST_USER = config('EMAIL_HOST_USER', default='')
 EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD', default='')
+EMAIL_TIMEOUT = config('EMAIL_TIMEOUT', default=30, cast=int)
 DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='noreply@formbuilder.local')
 
 # =============================================================================

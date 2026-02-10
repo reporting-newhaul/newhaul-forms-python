@@ -1,0 +1,33 @@
+{# =============================================================================
+   Data Table Component
+   Responsive table with hover effects
+   
+   Usage: Wrap your table markup in the container below
+   or use this as a template and customize the columns
+   ============================================================================= #}
+<div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+    <div class="overflow-x-auto">
+        <table class="min-w-full divide-y divide-gray-200">
+            <thead class="bg-gray-50">
+                <tr>
+                    {% block table_headers %}
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Column 1</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Column 2</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                    {% endblock %}
+                </tr>
+            </thead>
+            <tbody class="bg-white divide-y divide-gray-200">
+                {% block table_body %}
+                <tr class="hover:bg-gray-50">
+                    <td class="px-6 py-4 text-sm text-gray-900">Sample Data</td>
+                    <td class="px-6 py-4 text-sm text-gray-500">More Data</td>
+                    <td class="px-6 py-4">
+                        <a href="#" class="text-primary-600 hover:text-primary-700 text-sm font-medium">Edit</a>
+                    </td>
+                </tr>
+                {% endblock %}
+            </tbody>
+        </table>
+    </div>
+</div>

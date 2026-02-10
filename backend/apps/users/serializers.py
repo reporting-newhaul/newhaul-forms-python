@@ -1,7 +1,8 @@
 # =============================================================================
 # Form Builder - User Serializers
-# Updated: 2025-12-24
-# Changes: Added AdminPasswordResetSerializer for admin password reset flow
+# Updated: 2026-02-09
+# Changes: Auto-set is_staff=True when role is 'admin' in UserAdminSerializer
+#          create() and update() to fix admin users missing staff flag
 # Description: Serializers for User model and related operations
 # =============================================================================
 """
@@ -153,9 +154,16 @@ class UserAdminSerializer(serializers.ModelSerializer):
         """
         Create a new user (admin action).
         
+        Automatically sets is_staff=True for admin role users so they get
+        full platform access (form sharing, admin views, etc.).
+        
         @param validated_data: Validated field data.
         @return: Created User instance.
         """
+        # Auto-sync is_staff with admin role
+        if validated_data.get('role') == 'admin':
+            validated_data['is_staff'] = True
+        
         password = validated_data.pop('password', None)
         user = User(**validated_data)
         if password:
@@ -167,10 +175,17 @@ class UserAdminSerializer(serializers.ModelSerializer):
         """
         Update an existing user (admin action).
         
+        Automatically syncs is_staff with role changes — sets True for admin,
+        False when demoted from admin (unless explicitly overridden).
+        
         @param instance: Existing User instance.
         @param validated_data: Validated field data.
         @return: Updated User instance.
         """
+        # Auto-sync is_staff with role changes (if role is being updated)
+        if 'role' in validated_data and 'is_staff' not in validated_data:
+            validated_data['is_staff'] = validated_data['role'] == 'admin'
+        
         password = validated_data.pop('password', None)
         
         for attr, value in validated_data.items():

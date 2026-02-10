@@ -1,0 +1,50 @@
+{# =============================================================================
+   Header Component
+   Top navigation bar with mobile menu and user dropdown
+   ============================================================================= #}
+<header class="sticky top-0 z-30 bg-white border-b border-gray-200">
+    <div class="flex items-center justify-between h-16 px-4 sm:px-6 lg:px-8">
+        <!-- Mobile menu button -->
+        <button @click="mobileMenuOpen = true" class="lg:hidden p-2 text-gray-500 hover:text-gray-700">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
+            </svg>
+        </button>
+        
+        <!-- Page title -->
+        <h1 class="text-xl font-semibold text-gray-900">
+            {% block page_title %}Dashboard{% endblock %}
+        </h1>
+        
+        <!-- Header actions -->
+        <div class="flex items-center gap-4">
+            {% block header_actions %}{% endblock %}
+            
+            <!-- User menu -->
+            <div x-data="{ open: false }" class="relative">
+                <button @click="open = !open" class="flex items-center gap-2 p-2 rounded-lg hover:bg-gray-100">
+                    <div class="w-8 h-8 rounded-full bg-primary-100 flex items-center justify-center">
+                        <span class="text-sm font-medium text-primary-700">
+                            {{ user.username|first|upper }}
+                        </span>
+                    </div>
+                    <span class="hidden sm:block text-sm font-medium text-gray-700">{{ user.username }}</span>
+                    <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                    </svg>
+                </button>
+                
+                <div x-show="open" 
+                     x-cloak
+                     @click.away="open = false"
+                     x-transition
+                     class="absolute right-0 mt-2 w-48 bg-white rounded-lg shadow-lg border border-gray-200 py-1">
+                    <a href="#" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">Profile</a>
+                    <a href="#" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">Settings</a>
+                    <hr class="my-1">
+                    <a href="{% url 'logout' %}" class="block px-4 py-2 text-sm text-red-600 hover:bg-red-50">Logout</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</header>

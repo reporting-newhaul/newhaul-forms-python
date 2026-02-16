@@ -1,7 +1,11 @@
 # =============================================================================
 # Form Builder - Response Views
-# Updated: 2026-02-10
+# Updated: 2026-02-16
 # Changes:
+# - Added required file upload validation in finalize endpoint (2026-02-16)
+#   * Checks that all required file_upload questions have uploaded files
+#   * Returns 400 error with missing file names if validation fails
+#   * Closes backend gap where file_upload required check was skipped at submit time
 # - Added view-config endpoint for customisable response list columns per form (2026-02-10)
 #   * GET /api/forms/{id}/responses/view-config/ returns saved config + available questions
 #   * PATCH /api/forms/{id}/responses/view-config/ saves column configuration
@@ -1693,6 +1697,37 @@ class PublicFormFinalizeView(SuccessResponseMixin, APIView):
             return self.success_response(
                 data={'response_id': response_obj.id, 'already_finalized': True},
                 message='Response already finalized.'
+            )
+        
+        # Validate required file uploads actually have files
+        required_file_questions = Question.objects.filter(
+            section__form=form,
+            type=QuestionType.FILE_UPLOAD,
+            required=True,
+            is_visible=True
+        )
+        missing_files = []
+        for question in required_file_questions:
+            has_file = FileUpload.objects.filter(
+                response=response_obj,
+                question=question
+            ).exists()
+            if not has_file:
+                missing_files.append(question.label)
+        
+        if missing_files:
+            logger.warning(
+                f"⚠️ [FINALIZE] Response {response_id} missing required files: {missing_files}"
+            )
+            return Response(
+                {
+                    'success': False,
+                    'error': {
+                        'code': 'missing_required_files',
+                        'message': f"Required file(s) not uploaded: {', '.join(missing_files)}"
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST
             )
         
         # Build answers dict for notifications and webhooks

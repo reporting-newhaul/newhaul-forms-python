@@ -1,7 +1,12 @@
 <!-- =============================================================================
      Form Builder - Public Form Page
-     Updated: 2026-01-11
+     Updated: 2026-02-16
      Changes:
+     - Added setupFileInputObserver for file uploads in traditional/hybrid mode (2026-02-16)
+       * File inputs rendered via x-html don't have Alpine @change bindings processed
+       * Observer uses IntersectionObserver + MutationObserver (same pattern as signature/date)
+       * Calls initFileInput() when file inputs become visible in the DOM
+       * Fixes required file upload validation not working in traditional mode
      - Added comprehensive timing logs for submission performance debugging (2026-01-11)
        * Frontend logs: validation, answer processing, metadata building, API calls, file uploads, finalization
        * Console shows detailed timing breakdown with emojis for easy scanning
@@ -1130,6 +1135,7 @@ function publicForm(formId, mode, formSlug) {
                         this.$nextTick(() => {
                             this.setupSignaturePadObserver();
                             this.setupDatePickerObserver();
+                            this.setupFileInputObserver();
                         });
                     }
                     
@@ -4273,6 +4279,60 @@ function publicForm(formId, mode, formSlug) {
             // Store observers for cleanup
             this._datePickerObserver = observer;
             this._datePickerMutationObserver = mutationObserver;
+        },
+        
+        /**
+         * Set up observer for file upload inputs in traditional/hybrid mode.
+         * Since x-html doesn't process Alpine directives (@change), we need to
+         * manually attach change listeners when file inputs become visible.
+         */
+        setupFileInputObserver() {
+            const observer = new IntersectionObserver((entries) => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting && entry.intersectionRatio > 0) {
+                        const input = entry.target;
+                        const qId = parseInt(input.dataset.fileQuestion);
+                        
+                        if (!input.dataset.fileInitialized) {
+                            setTimeout(() => {
+                                this.initFileInput(qId);
+                            }, 100);
+                        }
+                        
+                        observer.unobserve(input);
+                    }
+                });
+            }, {
+                root: null,
+                rootMargin: '50px',
+                threshold: 0.1
+            });
+            
+            const findAndObserveInputs = () => {
+                const inputs = document.querySelectorAll('input[type="file"][data-file-question]');
+                inputs.forEach(input => {
+                    if (!input.dataset.fileInitialized) {
+                        observer.observe(input);
+                    }
+                });
+            };
+            
+            // Observe immediately
+            findAndObserveInputs();
+            
+            // Also observe after any DOM mutations (for hybrid mode section changes)
+            const mutationObserver = new MutationObserver(() => {
+                findAndObserveInputs();
+            });
+            
+            mutationObserver.observe(document.body, {
+                childList: true,
+                subtree: true
+            });
+            
+            // Store observers for cleanup
+            this._fileInputObserver = observer;
+            this._fileInputMutationObserver = mutationObserver;
         },
         
         clearSignature(qId) {

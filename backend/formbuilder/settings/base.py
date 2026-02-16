@@ -19,6 +19,9 @@ from decouple import config, Csv
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
+# Application version (set via APP_VERSION env var in docker-compose)
+APP_VERSION = os.environ.get('APP_VERSION', 'dev')
+
 # =============================================================================
 # Core Settings
 # =============================================================================
@@ -83,6 +86,7 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'apps.core.context_processors.app_version',
             ],
         },
     },

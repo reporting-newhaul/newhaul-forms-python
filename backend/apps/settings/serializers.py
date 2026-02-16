@@ -291,15 +291,17 @@ class EmailTemplateSerializer(serializers.ModelSerializer):
     
     def validate_html_content(self, value):
         """
-        Validate that the HTML content contains the {email_content} merge tag.
+        Validate the HTML template content.
+        
+        Templates may optionally include {email_content} as a merge tag where
+        the notification body will be inserted. If omitted, the template is
+        treated as a fully static email (notification body is not injected).
         
         @param value: The HTML template content.
         @return: The validated content.
         """
-        if '{email_content}' not in value:
-            raise serializers.ValidationError(
-                'Template must contain the {email_content} merge tag where the notification body will be inserted.'
-            )
+        if not value or not value.strip():
+            raise serializers.ValidationError('HTML content cannot be empty.')
         return value
     
     def create(self, validated_data):

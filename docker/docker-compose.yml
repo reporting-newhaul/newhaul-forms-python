@@ -3,6 +3,10 @@
 # Updated: 2026-02-16
 # Description: Production deployment using Docker networks instead of host mode
 # Changes:
+# - v1.36 - Dynamic version display, email template fix, auth fix (2026-02-16)
+#   * Version number in sidebar now reads from APP_VERSION env var (dynamic)
+#   * Allow saving email templates without {email_content} merge tag
+#   * Graceful fallback on malformed Authorization headers (no more 401 noise)
 # - v1.35 - Fix entrypoint migration conflicts (2026-02-16)
 #   * Fake database_actions.0004 when columns already dropped via raw SQL
 #   * Fix email_templates created_by_id using INT (matches auth_user PK type)
@@ -61,10 +65,12 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    image: cfardella/form-builder:v1.35
+    image: cfardella/form-builder:v1.36
     container_name: form-builder
     env_file:
       - .env
+    environment:
+      - APP_VERSION=v1.36
     restart: unless-stopped
     networks:
       - public    # For external DB access (outbound to on-prem DB)
@@ -92,7 +98,7 @@ services:
     build:
       context: ./nginx
       dockerfile: Dockerfile
-    image: cfardella/formbuilder-nginx:v1.35
+    image: cfardella/formbuilder-nginx:v1.36
     container_name: formbuilder-nginx
     restart: unless-stopped
     networks:

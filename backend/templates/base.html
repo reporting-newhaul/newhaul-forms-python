@@ -1,7 +1,8 @@
 <!-- =============================================================================
      Form Builder - Base Template
-     Updated: 2026-01-07
+     Updated: 2026-02-16
      Changes: 
+     - Dynamic version display from APP_VERSION env var (2026-02-16)
      - Added Database Actions to navigation menu (2026-01-07)
      - Added role-based navigation visibility (Viewer/Responder support)
      - Added favicon support
@@ -411,7 +412,8 @@ table tbody tr:hover {
                 {% endif %}
             </nav>
             
-            <!-- Sidebar toggle -->
+            <!-- Version + Sidebar toggle -->
+            <p x-show="sidebarOpen" class="text-center text-xs text-gray-400 pt-2 pb-2">{{ app_version }}</p>
             <div class="p-4 border-t border-gray-200">
                 <button @click="sidebarOpen = !sidebarOpen" 
                         class="flex items-center justify-center w-full p-2 text-gray-500 rounded-lg hover:bg-gray-100">

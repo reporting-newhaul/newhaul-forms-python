@@ -77,7 +77,12 @@ class JWTAuthentication(BaseJWTAuthentication):
         if header is None:
             return None
         
-        raw_token = self.get_raw_token(header)
+        try:
+            raw_token = self.get_raw_token(header)
+        except exceptions.AuthenticationFailed:
+            # Malformed Authorization header (e.g. missing token after "Bearer")
+            # Return None to fall through to other auth backends (e.g. session)
+            return None
         
         if raw_token is None:
             return None

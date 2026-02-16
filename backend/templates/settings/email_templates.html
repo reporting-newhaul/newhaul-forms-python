@@ -1,6 +1,8 @@
 <!-- =============================================================================
      Form Builder - Email Templates Management
-     Created: 2026-02-10
+     Updated: 2026-02-16
+     Changes:
+     - Removed {email_content} merge tag requirement (allow fully static emails)
      Description: Email template management page for admins to create/edit/delete
                   reusable HTML email wrappers for form notifications
 ============================================================================= -->
@@ -274,7 +276,7 @@
                         </div>
                         
                         <p class="text-xs text-gray-500 mt-1.5">
-                            The <code class="bg-gray-100 px-1 py-0.5 rounded text-xs">{email_content}</code> merge tag is required — it defines where the notification message body will be injected.
+                            Use the <code class="bg-gray-100 px-1 py-0.5 rounded text-xs">{email_content}</code> merge tag where the notification message body should appear. Omit it for fully static emails.
                         </p>
                     </div>
                     
@@ -537,10 +539,6 @@ function emailTemplatesPage() {
             }
             if (!this.form.html_content.trim()) {
                 this.validationError = 'HTML template content is required.';
-                return;
-            }
-            if (!this.form.html_content.includes('{email_content}')) {
-                this.validationError = 'Template must contain the {email_content} merge tag.';
                 return;
             }
             

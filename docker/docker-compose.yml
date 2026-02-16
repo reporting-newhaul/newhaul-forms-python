@@ -1,8 +1,21 @@
 # =============================================================================
 # Form Builder - Docker Compose (Production with Proper Networks)
-# Updated: 2026-02-10
+# Updated: 2026-02-16
 # Description: Production deployment using Docker networks instead of host mode
 # Changes:
+# - v1.35 - Fix entrypoint migration conflicts (2026-02-16)
+#   * Fake database_actions.0004 when columns already dropped via raw SQL
+#   * Fix email_templates created_by_id using INT (matches auth_user PK type)
+#   * Drop FK constraint from ALTER to avoid errno 150 mismatch
+# - v1.33 - Separate label/value for field options + file upload required fix (2026-02-16)
+#   * Added L/V toggle for radio/checkbox/dropdown/image_choice options in form builder
+#   * When enabled, options have independent label (display) and value (stored) fields
+#   * Default behaviour unchanged (value auto-synced to label)
+#   * Widened builder right panel from w-80 to w-96 for better option editing UX
+#   * Fixed file uploads broken in traditional/hybrid mode (setupFileInputObserver)
+#   * Fixed required file_upload fields not enforced on submission
+#   * Added backend required file validation in finalize endpoint
+#   * Dropped orphaned execution_conditions/condition_logic columns from database_actions
 # - v1.32 - Customisable response list columns with drag-and-drop reordering (2026-02-10)
 #   * New response_view_config JSONField on Form model (migration 0013)
 #   * GET/PATCH /api/forms/{id}/responses/view-config/ to load/save column config
@@ -48,7 +61,7 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    image: cfardella/form-builder:v1.32
+    image: cfardella/form-builder:v1.35
     container_name: form-builder
     env_file:
       - .env
@@ -79,7 +92,7 @@ services:
     build:
       context: ./nginx
       dockerfile: Dockerfile
-    image: cfardella/formbuilder-nginx:v1.32
+    image: cfardella/formbuilder-nginx:v1.35
     container_name: formbuilder-nginx
     restart: unless-stopped
     networks:

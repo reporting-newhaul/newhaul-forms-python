@@ -1,8 +1,9 @@
 #!/bin/bash
 # =============================================================================
 # Form Builder - Docker Entrypoint Script
-# Updated: 2026-02-10
+# Updated: 2026-02-16
 # Changes:
+# - Fix email_templates missing created_by_id column before migrate (2026-02-16)
 # - Added safe migration: fake settings.0008 if email_templates table already exists (2026-02-10)
 # - Fix ownership on mounted volumes (media/static/logs) before starting app
 # - Use gosu to drop from root to formbuilder for gunicorn
@@ -77,32 +78,88 @@ try:
     )
     cursor = conn.cursor()
 
-    # List of migrations to fake if the table already exists
+    # ----------------------------------------------------------------
+    # 1) Fake migrations when the table already exists but migration
+    #    is not recorded (prevents "table already exists" errors)
     # Format: (app_label, migration_name, table_name)
-    fix_list = [
+    # ----------------------------------------------------------------
+    fake_if_table_exists = [
         ('settings', '0008_add_email_template', 'email_templates'),
     ]
 
-    for app, migration, table in fix_list:
-        # Check if migration is already recorded
+    for app, migration, table in fake_if_table_exists:
         cursor.execute(
             "SELECT 1 FROM django_migrations WHERE app=%s AND name=%s",
             (app, migration)
         )
         if cursor.fetchone():
-            continue  # Already applied, skip
-
-        # Check if the table exists in the database
+            continue
         cursor.execute("SHOW TABLES LIKE %s", (table,))
         if cursor.fetchone():
-            # Table exists but migration not recorded — fake it
             cursor.execute(
                 "INSERT INTO django_migrations (app, name, applied) VALUES (%s, %s, NOW())",
                 (app, migration)
             )
             conn.commit()
             print(f"  Faked {app}.{migration} (table '{table}' already exists)")
-        # else: table doesn't exist, let migrate create it normally
+
+    # ----------------------------------------------------------------
+    # 2) Fake migrations when the DB change was already applied via
+    #    raw SQL (prevents "column doesn't exist" errors on DROP)
+    # Format: (app_label, migration_name, table_name, column_should_be_absent)
+    # ----------------------------------------------------------------
+    fake_if_column_absent = [
+        ('database_actions', '0004_remove_databaseaction_execution_conditions',
+         'database_actions', 'execution_conditions'),
+    ]
+
+    for app, migration, table, column in fake_if_column_absent:
+        cursor.execute(
+            "SELECT 1 FROM django_migrations WHERE app=%s AND name=%s",
+            (app, migration)
+        )
+        if cursor.fetchone():
+            continue
+        cursor.execute("SHOW TABLES LIKE %s", (table,))
+        if not cursor.fetchone():
+            continue
+        cursor.execute(
+            "SELECT 1 FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s AND COLUMN_NAME=%s",
+            (table, column)
+        )
+        if not cursor.fetchone():
+            # Column already gone (dropped via raw SQL) — fake the migration
+            cursor.execute(
+                "INSERT INTO django_migrations (app, name, applied) VALUES (%s, %s, NOW())",
+                (app, migration)
+            )
+            conn.commit()
+            print(f"  Faked {app}.{migration} (column '{column}' already removed)")
+
+    # ----------------------------------------------------------------
+    # 3) Add missing columns on partially-created tables
+    #    Use INT to match auth_user.id type (Django default PK)
+    # Format: (table, column, alter_sql)
+    # ----------------------------------------------------------------
+    column_fixes = [
+        ('email_templates', 'created_by_id',
+         'ALTER TABLE email_templates ADD COLUMN created_by_id INT NULL'),
+    ]
+
+    for table, column, alter_sql in column_fixes:
+        cursor.execute("SHOW TABLES LIKE %s", (table,))
+        if not cursor.fetchone():
+            continue
+        cursor.execute(
+            "SELECT 1 FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s AND COLUMN_NAME=%s",
+            (table, column)
+        )
+        if not cursor.fetchone():
+            cursor.execute(alter_sql)
+            conn.commit()
+            print(f"  Added missing column '{column}' to '{table}'")
 
     cursor.close()
     conn.close()

@@ -13,14 +13,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ form.title }} - {% if reason == 'not_started' %}Coming Soon{% else %}Form Closed{% endif %}</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script>tailwind.config={theme:{extend:{colors:{primary:{50:"#e6f3ff",100:"#cce7ff",200:"#99cfff",300:"#66b8ff",400:"#33a0ff",500:"#1a94ff",600:"#0080ff",700:"#0066cc",800:"#004d99",900:"#003366"}}}}}</script>
 </head>
 <body class="h-full flex items-center justify-center">
     <div class="text-center px-4 max-w-md">
         <div class="inline-flex items-center justify-center w-20 h-20 rounded-full mb-6
-            {% if reason == 'not_started' %}bg-blue-100{% elif reason == 'archived' %}bg-amber-100{% elif reason == 'not_published' %}bg-gray-100{% else %}bg-gray-100{% endif %}">
+            {% if reason == 'not_started' %}bg-primary-100{% elif reason == 'archived' %}bg-amber-100{% elif reason == 'not_published' %}bg-gray-100{% else %}bg-gray-100{% endif %}">
             {% if reason == 'not_started' %}
             <!-- Clock/Timer icon -->
-            <svg class="w-10 h-10 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-10 h-10 text-primary-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" 
                       d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
             </svg>
@@ -54,10 +55,10 @@
         <h1 class="text-2xl font-bold text-gray-900 mb-3">{{ form.title }}</h1>
         
         {% if reason == 'not_started' %}
-        <div class="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-4">
-            <p class="text-blue-800 font-medium">This form is not yet available</p>
-            <p class="text-blue-600 text-sm mt-1">The form will open on:</p>
-            <p class="text-blue-800 font-semibold text-lg mt-2" id="start-date">
+        <div class="bg-primary-50 border border-primary-200 rounded-lg p-4 mb-4">
+            <p class="text-primary-800 font-medium">This form is not yet available</p>
+            <p class="text-primary-600 text-sm mt-1">The form will open on:</p>
+            <p class="text-primary-800 font-semibold text-lg mt-2" id="start-date">
                 {{ start_date|date:"F j, Y" }} at {{ start_date|time:"g:i A" }}
             </p>
         </div>
@@ -67,19 +68,19 @@
             <p class="text-sm text-gray-500 mb-3">Opens in:</p>
             <div class="flex justify-center gap-4" id="countdown">
                 <div class="text-center">
-                    <span class="block text-3xl font-bold text-blue-600" id="days">--</span>
+                    <span class="block text-3xl font-bold text-primary-600" id="days">--</span>
                     <span class="text-xs text-gray-500 uppercase">Days</span>
                 </div>
                 <div class="text-center">
-                    <span class="block text-3xl font-bold text-blue-600" id="hours">--</span>
+                    <span class="block text-3xl font-bold text-primary-600" id="hours">--</span>
                     <span class="text-xs text-gray-500 uppercase">Hours</span>
                 </div>
                 <div class="text-center">
-                    <span class="block text-3xl font-bold text-blue-600" id="minutes">--</span>
+                    <span class="block text-3xl font-bold text-primary-600" id="minutes">--</span>
                     <span class="text-xs text-gray-500 uppercase">Minutes</span>
                 </div>
                 <div class="text-center">
-                    <span class="block text-3xl font-bold text-blue-600" id="seconds">--</span>
+                    <span class="block text-3xl font-bold text-primary-600" id="seconds">--</span>
                     <span class="text-xs text-gray-500 uppercase">Seconds</span>
                 </div>
             </div>
@@ -128,9 +129,9 @@
         </div>
         
         {% elif reason == 'not_published' %}
-        <div class="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-4">
-            <p class="text-blue-800 font-medium">This form is not yet published</p>
-            <p class="text-blue-600 text-sm mt-1">The form is still being prepared. Please check back later.</p>
+        <div class="bg-primary-50 border border-primary-200 rounded-lg p-4 mb-4">
+            <p class="text-primary-800 font-medium">This form is not yet published</p>
+            <p class="text-primary-600 text-sm mt-1">The form is still being prepared. Please check back later.</p>
         </div>
         
         {% else %}

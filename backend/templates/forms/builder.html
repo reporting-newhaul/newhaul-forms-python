@@ -664,7 +664,7 @@
                                                         </svg>
                                                         Hidden
                                                     </span>
-                                                    <span x-show="question.type === 'text_short' && question.config?.readonly" class="text-xs px-1.5 py-0.5 bg-blue-100 text-blue-700 rounded flex items-center gap-1">
+                                                    <span x-show="question.type === 'text_short' && question.config?.readonly" class="text-xs px-1.5 py-0.5 bg-primary-100 text-primary-700 rounded flex items-center gap-1">
                                                         <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
                                                         </svg>
@@ -1319,14 +1319,14 @@
                             <!-- Hybrid Mode: Show message about mixed mode -->
                             <template x-if="form.mode === 'hybrid'">
                                 <div>
-                                    <div class="bg-blue-50 border-2 border-blue-200 rounded-lg p-6 mb-6">
+                                    <div class="bg-primary-50 border-2 border-primary-200 rounded-lg p-6 mb-6">
                                         <div class="flex items-start gap-3">
-                                            <svg class="w-6 h-6 text-blue-600 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <svg class="w-6 h-6 text-primary-600 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
                                             </svg>
                                             <div>
-                                                <h3 class="font-semibold text-blue-900 mb-1">Hybrid Mode Active</h3>
-                                                <p class="text-sm text-blue-800">Each section can be set to Traditional or Conversational mode individually. Set the mode for each section in the builder.</p>
+                                                <h3 class="font-semibold text-primary-900 mb-1">Hybrid Mode Active</h3>
+                                                <p class="text-sm text-primary-800">Each section can be set to Traditional or Conversational mode individually. Set the mode for each section in the builder.</p>
                                             </div>
                                         </div>
                                     </div>
@@ -1625,27 +1625,27 @@
                                 </select>
                                 
                                 <!-- Selected datasource info -->
-                                <div x-show="selectedQuestion.config.datasource_id" class="bg-blue-50 border border-blue-200 rounded-lg p-3">
+                                <div x-show="selectedQuestion.config.datasource_id" class="bg-primary-50 border border-primary-200 rounded-lg p-3">
                                     <div class="flex items-start gap-2">
-                                        <svg class="w-5 h-5 text-blue-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <svg class="w-5 h-5 text-primary-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"/>
                                         </svg>
                                         <div class="flex-1 min-w-0">
                                             <div class="flex items-center gap-2">
-                                                <p class="text-sm font-medium text-blue-800" x-text="getSelectedDatasource()?.display_name || getSelectedDatasource()?.name || 'Datasource'"></p>
+                                                <p class="text-sm font-medium text-primary-800" x-text="getSelectedDatasource()?.display_name || getSelectedDatasource()?.name || 'Datasource'"></p>
                                                 <span x-show="getSelectedDatasource()?.has_parent_column" 
                                                       class="inline-flex items-center px-1.5 py-0.5 text-xs font-medium bg-purple-100 text-purple-700 rounded">
                                                     🔗 Cascading
                                                 </span>
                                             </div>
-                                            <p class="text-xs text-blue-700 mt-0.5" x-text="getSelectedDatasource()?.display_description || 'No description'"></p>
+                                            <p class="text-xs text-primary-700 mt-0.5" x-text="getSelectedDatasource()?.display_description || 'No description'"></p>
                                         </div>
                                     </div>
                                     
                                     <!-- Preview button -->
                                     <button @click="previewDatasourceData()" 
                                             :disabled="loadingDatasourcePreview"
-                                            class="mt-2 text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1">
+                                            class="mt-2 text-xs text-primary-600 hover:text-primary-800 flex items-center gap-1">
                                         <svg x-show="!loadingDatasourcePreview" class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
@@ -1708,14 +1708,14 @@
                         </div>
                         
                         <!-- Info box -->
-                        <div class="bg-blue-50 border border-blue-200 rounded-lg p-3">
+                        <div class="bg-primary-50 border border-primary-200 rounded-lg p-3">
                             <div class="flex items-start gap-2">
-                                <svg class="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
+                                <svg class="w-5 h-5 text-primary-600 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
                                     <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd"/>
                                 </svg>
                                 <div>
-                                    <p class="text-sm font-medium text-blue-800">Dynamic Dropdown</p>
-                                    <p class="text-xs text-blue-700 mt-1">Options are loaded dynamically from the selected datasource. Contact your administrator to add or modify datasources.</p>
+                                    <p class="text-sm font-medium text-primary-800">Dynamic Dropdown</p>
+                                    <p class="text-xs text-primary-700 mt-1">Options are loaded dynamically from the selected datasource. Contact your administrator to add or modify datasources.</p>
                                 </div>
                             </div>
                         </div>
@@ -1840,14 +1840,14 @@
                             Add Image Option
                         </button>
                         
-                        <div class="bg-blue-50 border border-blue-200 rounded-lg p-3">
+                        <div class="bg-primary-50 border border-primary-200 rounded-lg p-3">
                             <div class="flex items-start gap-2">
-                                <svg class="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
+                                <svg class="w-5 h-5 text-primary-600 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
                                     <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd"/>
                                 </svg>
                                 <div>
-                                    <p class="text-sm font-medium text-blue-800">Image Choice Tips</p>
-                                    <p class="text-xs text-blue-700 mt-1">Use images of the same aspect ratio for best results. Recommended size: 300x300px or similar square format.</p>
+                                    <p class="text-sm font-medium text-primary-800">Image Choice Tips</p>
+                                    <p class="text-xs text-primary-700 mt-1">Use images of the same aspect ratio for best results. Recommended size: 300x300px or similar square format.</p>
                                 </div>
                             </div>
                         </div>
@@ -1886,35 +1886,35 @@
                                     <div class="p-2 space-y-1">
                                         <p class="text-xs font-semibold text-gray-700 px-2 py-1">Date/Time</p>
                                         <button type="button" @click="insertDefaultValueMergeTag('{today}'); showMergeTagPicker = false" class="w-full text-left px-2 py-1 text-sm hover:bg-gray-50 rounded">
-                                            <code class="text-xs text-blue-600">{today}</code> - Current date
+                                            <code class="text-xs text-primary-600">{today}</code> - Current date
                                         </button>
                                         <button type="button" @click="insertDefaultValueMergeTag('{date:Y-m-d}'); showMergeTagPicker = false" class="w-full text-left px-2 py-1 text-sm hover:bg-gray-50 rounded">
-                                            <code class="text-xs text-blue-600">{date:Y-m-d}</code> - Custom date format
+                                            <code class="text-xs text-primary-600">{date:Y-m-d}</code> - Custom date format
                                         </button>
                                         <button type="button" @click="insertDefaultValueMergeTag('{time}'); showMergeTagPicker = false" class="w-full text-left px-2 py-1 text-sm hover:bg-gray-50 rounded">
-                                            <code class="text-xs text-blue-600">{time}</code> - Current time
+                                            <code class="text-xs text-primary-600">{time}</code> - Current time
                                         </button>
                                         
                                         <p class="text-xs font-semibold text-gray-700 px-2 py-1 mt-2">User Info</p>
                                         <button type="button" @click="insertDefaultValueMergeTag('{user:email}'); showMergeTagPicker = false" class="w-full text-left px-2 py-1 text-sm hover:bg-gray-50 rounded">
-                                            <code class="text-xs text-blue-600">{user:email}</code> - User email
+                                            <code class="text-xs text-primary-600">{user:email}</code> - User email
                                         </button>
                                         <button type="button" @click="insertDefaultValueMergeTag('{user:name}'); showMergeTagPicker = false" class="w-full text-left px-2 py-1 text-sm hover:bg-gray-50 rounded">
-                                            <code class="text-xs text-blue-600">{user:name}</code> - User full name
+                                            <code class="text-xs text-primary-600">{user:name}</code> - User full name
                                         </button>
                                         <button type="button" @click="insertDefaultValueMergeTag('{user:first_name}'); showMergeTagPicker = false" class="w-full text-left px-2 py-1 text-sm hover:bg-gray-50 rounded">
-                                            <code class="text-xs text-blue-600">{user:first_name}</code> - First name
+                                            <code class="text-xs text-primary-600">{user:first_name}</code> - First name
                                         </button>
                                         <button type="button" @click="insertDefaultValueMergeTag('{user:last_name}'); showMergeTagPicker = false" class="w-full text-left px-2 py-1 text-sm hover:bg-gray-50 rounded">
-                                            <code class="text-xs text-blue-600">{user:last_name}</code> - Last name
+                                            <code class="text-xs text-primary-600">{user:last_name}</code> - Last name
                                         </button>
                                         
                                         <p class="text-xs font-semibold text-gray-700 px-2 py-1 mt-2">Form Info</p>
                                         <button type="button" @click="insertDefaultValueMergeTag('{form:title}'); showMergeTagPicker = false" class="w-full text-left px-2 py-1 text-sm hover:bg-gray-50 rounded">
-                                            <code class="text-xs text-blue-600">{form:title}</code> - Form title
+                                            <code class="text-xs text-primary-600">{form:title}</code> - Form title
                                         </button>
                                         <button type="button" @click="insertDefaultValueMergeTag('{form:id}'); showMergeTagPicker = false" class="w-full text-left px-2 py-1 text-sm hover:bg-gray-50 rounded">
-                                            <code class="text-xs text-blue-600">{form:id}</code> - Form ID
+                                            <code class="text-xs text-primary-600">{form:id}</code> - Form ID
                                         </button>
                                     </div>
                                 </div>
@@ -2067,14 +2067,14 @@
                         
                         <!-- Info box when datasource selected -->
                         <div x-show="selectedQuestion.config.datasource_id" 
-                             class="bg-blue-50 border border-blue-200 rounded-lg p-3">
+                             class="bg-primary-50 border border-primary-200 rounded-lg p-3">
                             <div class="flex items-start gap-2">
-                                <svg class="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
+                                <svg class="w-5 h-5 text-primary-600 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
                                     <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd"/>
                                 </svg>
                                 <div>
-                                    <p class="text-sm font-medium text-blue-800">Auto-fill Behavior</p>
-                                    <p class="text-xs text-blue-700 mt-1">
+                                    <p class="text-sm font-medium text-primary-800">Auto-fill Behavior</p>
+                                    <p class="text-xs text-primary-700 mt-1">
                                         • If datasource returns 1 value: Field auto-fills<br>
                                         • If datasource returns multiple values: User selects from dropdown<br>
                                         • User can edit unless "Read-only" is enabled
@@ -2408,8 +2408,8 @@
                                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary-500 focus:border-primary-500">
                             <p class="text-xs text-gray-500 mt-1">Latest time allowed (leave empty for no restriction)</p>
                         </div>
-                        <div class="bg-blue-50 border border-blue-200 rounded-lg p-3">
-                            <p class="text-xs text-blue-800">
+                        <div class="bg-primary-50 border border-primary-200 rounded-lg p-3">
+                            <p class="text-xs text-primary-800">
                                 <strong>Note:</strong> Time values are stored in 24-hour format (HH:MM or HH:MM:SS). The picker display may show 12hr or 24hr based on the user's browser/locale settings.
                             </p>
                         </div>
@@ -2823,7 +2823,7 @@
                                             </div>
                                             <div class="flex items-center gap-1 mt-1 flex-wrap">
                                                 <span class="font-medium text-gray-700">THEN</span>
-                                                <span :class="rule.action === 'hide' ? 'text-red-600' : (rule.action === 'show' ? 'text-green-600' : 'text-blue-600')"
+                                                <span :class="rule.action === 'hide' ? 'text-red-600' : (rule.action === 'show' ? 'text-green-600' : 'text-primary-600')"
                                                       x-text="getLogicRuleActionSummary(rule)"></span>
                                             </div>
                                             <!-- Active/Inactive indicator -->
@@ -3540,7 +3540,7 @@
                                                     <!-- Event Badge -->
                                                     <span class="text-xs px-2 py-0.5 rounded-full"
                                                           :class="{
-                                                              'bg-blue-100 text-blue-700': notification.event === 'submission',
+                                                              'bg-primary-100 text-primary-700': notification.event === 'submission',
                                                               'bg-yellow-100 text-yellow-700': notification.event === 'save_draft',
                                                               'bg-purple-100 text-purple-700': notification.event === 'update'
                                                           }">
@@ -3574,7 +3574,7 @@
                                                     </svg>
                                                 </button>
                                                 <button @click="duplicateNotification(index)"
-                                                        class="p-2 text-gray-400 hover:text-blue-600 rounded-lg hover:bg-gray-100"
+                                                        class="p-2 text-gray-400 hover:text-primary-600 rounded-lg hover:bg-gray-100"
                                                         title="Duplicate">
                                                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
@@ -4238,12 +4238,12 @@
                             </div>
                             
                             <!-- Info Box -->
-                            <div class="mb-6 p-4 bg-blue-50 border border-blue-200 rounded-lg">
+                            <div class="mb-6 p-4 bg-primary-50 border border-primary-200 rounded-lg">
                                 <div class="flex gap-3">
-                                    <svg class="w-5 h-5 text-blue-500 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <svg class="w-5 h-5 text-primary-500 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
                                     </svg>
-                                    <div class="text-sm text-blue-700">
+                                    <div class="text-sm text-primary-700">
                                         <p class="font-medium">How Confirmations Work</p>
                                         <p class="mt-1">Confirmations with conditional logic are evaluated first. The Default Confirmation is used as a fallback when no conditions match.</p>
                                     </div>
@@ -4276,7 +4276,7 @@
                                                     <!-- Type Badge -->
                                                     <span class="text-xs px-2 py-0.5 rounded-full"
                                                           :class="{
-                                                              'bg-blue-100 text-blue-700': confirmation.type === 'text',
+                                                              'bg-primary-100 text-primary-700': confirmation.type === 'text',
                                                               'bg-purple-100 text-purple-700': confirmation.type === 'redirect'
                                                           }">
                                                         <span x-text="confirmation.type === 'text' ? 'Message' : 'Redirect'"></span>
@@ -4314,7 +4314,7 @@
                                                 </button>
                                                 <template x-if="!confirmation.is_default">
                                                     <button @click="duplicateConfirmation(index)"
-                                                            class="p-2 text-gray-400 hover:text-blue-600 rounded-lg hover:bg-gray-100"
+                                                            class="p-2 text-gray-400 hover:text-primary-600 rounded-lg hover:bg-gray-100"
                                                             title="Duplicate">
                                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
@@ -4698,7 +4698,7 @@
                                                     <template x-if="webhook.events && webhook.events.length > 0">
                                                         <div class="flex gap-1">
                                                             <template x-for="event in webhook.events">
-                                                                <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-100 text-blue-800"
+                                                                <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-primary-100 text-primary-800"
                                                                       x-text="event"></span>
                                                             </template>
                                                         </div>
@@ -4716,7 +4716,7 @@
                                                 <!-- Test Button -->
                                                 <button @click="testWebhook(index)"
                                                         :disabled="testingWebhookId === webhook.id"
-                                                        class="p-2 text-blue-600 hover:bg-blue-50 rounded-lg"
+                                                        class="p-2 text-primary-600 hover:bg-primary-50 rounded-lg"
                                                         title="Test webhook">
                                                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/>
@@ -4842,14 +4842,14 @@
                                 </div>
                                 
                                 <!-- Execution Conditions -->
-                                <div class="border border-blue-200 rounded-lg p-4 bg-blue-50">
+                                <div class="border border-primary-200 rounded-lg p-4 bg-primary-50">
                                     <div class="flex items-center justify-between mb-3">
                                         <div>
                                             <h4 class="text-sm font-semibold text-gray-900">Execution Conditions</h4>
                                             <p class="text-xs text-gray-600 mt-1">Control when this webhook should trigger based on form data</p>
                                         </div>
                                         <button @click="if (!editingWebhook.execution_conditions) editingWebhook.execution_conditions = []; editingWebhook.execution_conditions.push({ form_field: '', operator: 'equals', value: '' })"
-                                                class="px-3 py-1.5 text-xs font-medium text-blue-600 bg-blue-100 rounded-lg hover:bg-blue-200">
+                                                class="px-3 py-1.5 text-xs font-medium text-primary-600 bg-primary-100 rounded-lg hover:bg-primary-200">
                                             + Add Condition
                                         </button>
                                     </div>
@@ -4867,7 +4867,7 @@
                                     <!-- Conditions List -->
                                     <div x-show="editingWebhook.execution_conditions && editingWebhook.execution_conditions.length > 0" class="space-y-3">
                                         <template x-for="(condition, index) in editingWebhook.execution_conditions" :key="index">
-                                            <div class="bg-white rounded-lg p-3 border border-blue-200">
+                                            <div class="bg-white rounded-lg p-3 border border-primary-200">
                                                 <div class="grid grid-cols-12 gap-3 items-start">
                                                     <!-- Form Field Selector -->
                                                     <div class="col-span-4">
@@ -5135,7 +5135,7 @@
                                                     <div class="flex items-center gap-2 mt-2">
                                                         <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium"
                                                               :class="{
-                                                                  'bg-blue-100 text-blue-800': assignment.database_action_type === 'INSERT',
+                                                                  'bg-primary-100 text-primary-800': assignment.database_action_type === 'INSERT',
                                                                   'bg-purple-100 text-purple-800': assignment.database_action_type === 'UPDATE',
                                                                   'bg-indigo-100 text-indigo-800': assignment.database_action_type === 'UPSERT',
                                                                   'bg-green-100 text-green-800': assignment.database_action_type === 'BULK_INSERT'
@@ -5303,7 +5303,7 @@
                                         <!-- Conditions List -->
                                         <div x-show="currentExecutionConditions.length > 0" class="space-y-3">
                                             <template x-for="(condition, index) in currentExecutionConditions" :key="index">
-                                                <div class="bg-blue-50 rounded-lg p-4 border border-blue-200">
+                                                <div class="bg-primary-50 rounded-lg p-4 border border-primary-200">
                                                     <div class="grid grid-cols-12 gap-3 items-start">
                                                         <!-- Form Field Selector -->
                                                         <div class="col-span-4">
@@ -5705,7 +5705,7 @@
                                 <button @click="applyPreset('default')" type="button"
                                         class="p-3 rounded-lg border-2 hover:border-primary-500 transition-colors"
                                         :class="isPresetActive('default') ? 'border-primary-500 bg-primary-50' : 'border-gray-200'">
-                                    <div class="h-8 rounded bg-gradient-to-r from-blue-500 to-blue-600 mb-2"></div>
+                                    <div class="h-8 rounded bg-gradient-to-r from-primary-500 to-primary-600 mb-2"></div>
                                     <span class="text-xs font-medium text-gray-700">Default</span>
                                 </button>
                                 <button @click="applyPreset('dark')" type="button"
@@ -5729,7 +5729,7 @@
                                 <button @click="applyPreset('ocean')" type="button"
                                         class="p-3 rounded-lg border-2 hover:border-primary-500 transition-colors"
                                         :class="isPresetActive('ocean') ? 'border-primary-500 bg-primary-50' : 'border-gray-200'">
-                                    <div class="h-8 rounded bg-gradient-to-r from-cyan-500 to-blue-500 mb-2"></div>
+                                    <div class="h-8 rounded bg-gradient-to-r from-cyan-500 to-primary-500 mb-2"></div>
                                     <span class="text-xs font-medium text-gray-700">Ocean</span>
                                 </button>
                                 <button @click="applyPreset('purple')" type="button"

@@ -80,7 +80,7 @@
                             <td class="px-6 py-4 whitespace-nowrap">
                                 <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
                                       :class="{
-                                          'bg-blue-100 text-blue-800': action.operation_type === 'INSERT',
+                                          'bg-primary-100 text-primary-800': action.operation_type === 'INSERT',
                                           'bg-purple-100 text-purple-800': action.operation_type === 'UPDATE',
                                           'bg-indigo-100 text-indigo-800': action.operation_type === 'UPSERT',
                                           'bg-green-100 text-green-800': action.operation_type === 'BULK_INSERT'
@@ -109,7 +109,7 @@
                             <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                                 <div class="flex items-center justify-end gap-2">
                                     <button @click="testAction(action)" 
-                                            class="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                                            class="p-1.5 text-gray-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors"
                                             title="Test Action">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>

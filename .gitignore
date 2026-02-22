@@ -194,4 +194,10 @@ yarn-error.log*
 pids
 *.pid
 *.seed
-*.pid.lock 
+*.pid.lock __pycache__/
+*.pyc
+backend/db.sqlite3
+backend/nas_dump.sql
+backend/venv_local/
+backend/staticfiles/
+backend/venv/

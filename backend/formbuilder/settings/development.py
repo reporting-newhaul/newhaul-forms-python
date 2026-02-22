@@ -17,7 +17,7 @@ from .base import *
 
 DEBUG = True
 
-ALLOWED_HOSTS = ['localhost', '127.0.0.1', '0.0.0.0']
+ALLOWED_HOSTS = ['localhost', '127.0.0.1', '0.0.0.0', '10.187.32.179', '*']
 
 # =============================================================================
 # Development Apps
@@ -40,13 +40,20 @@ except ImportError:
 # Development Database (can use SQLite for quick testing)
 # =============================================================================
 
-# Uncomment to use SQLite instead of MySQL for development
-# DATABASES = {
-#     'default': {
-#         'ENGINE': 'django.db.backends.sqlite3',
-#         'NAME': BASE_DIR / 'db.sqlite3',
-#     }
-# }
+# Local MySQL (synced from NAS)
+DATABASES = {
+    'default': {
+        'ENGINE': 'django.db.backends.mysql',
+        'NAME': 'form-builder',
+        'USER': 'root',
+        'PASSWORD': '',
+        'HOST': 'localhost',
+        'PORT': '3306',
+        'OPTIONS': {
+            'charset': 'utf8mb4',
+        },
+    }
+}
 
 # =============================================================================
 # Email Backend (Uses .env setting - SMTP or Console)

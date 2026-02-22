@@ -1,0 +1,56 @@
+# =============================================================================
+# Form Builder - Python Dependencies
+# Updated: 2026-01-12
+# Description: Production dependencies for the Dual-Mode Form Builder
+# Changes: Pinned all core Django packages, removed dev dependencies
+# =============================================================================
+
+# Django Core (with version pins)
+Django>=5.0,<6.0
+djangorestframework>=3.14,<4.0
+django-cors-headers>=4.3,<5.0
+django-filter>=23.5,<24.0
+
+# Database
+
+# Authentication
+djangorestframework-simplejwt>=5.3,<6.0
+PyJWT>=2.8,<3.0
+
+# File Handling
+Pillow>=10.1,<11.0
+python-magic>=0.4,<0.5
+
+# API & Serialization
+drf-spectacular>=0.27,<0.28
+drf-nested-routers>=0.93,<1.0
+orjson>=3.9,<4.0
+
+# Caching
+django-redis>=5.4,<6.0
+
+# Email
+django-anymail>=10.2,<11.0
+
+# Utilities
+python-decouple>=3.8,<4.0
+whitenoise>=6.6,<7.0
+
+# Excel Export
+openpyxl>=3.1,<4.0
+xlsxwriter>=3.1,<4.0
+
+# PDF Export
+reportlab>=4.0,<5.0
+
+# QR Code Generation
+qrcode[pil]>=7.4,<8.0
+
+# HTTP Client (for webhooks & API datasources)
+httpx>=0.25,<0.26
+
+# Encryption (for datasource credentials)
+cryptography>=41.0,<43.0
+
+# Production Server
+gunicorn>=21.2,<22.0

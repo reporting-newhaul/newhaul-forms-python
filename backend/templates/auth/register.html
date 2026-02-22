@@ -11,13 +11,14 @@
     <meta name="csrf-token" content="{{ csrf_token }}">
     <title>Register - Form Builder</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script>tailwind.config={theme:{extend:{colors:{primary:{50:"#e6f3ff",100:"#cce7ff",200:"#99cfff",300:"#66b8ff",400:"#33a0ff",500:"#1a94ff",600:"#0080ff",700:"#0066cc",800:"#004d99",900:"#003366"}}}}}</script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
 </head>
 <body class="h-full">
     <div class="min-h-full flex flex-col justify-center py-12 sm:px-6 lg:px-8" x-data="registerForm()">
         <div class="sm:mx-auto sm:w-full sm:max-w-md">
             <div class="flex justify-center">
-                <div class="flex items-center justify-center w-12 h-12 rounded-xl bg-blue-600">
+                <div class="flex items-center justify-center w-12 h-12 rounded-xl bg-primary-600">
                     <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" 
                               d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
@@ -29,7 +30,7 @@
             </h2>
             <p class="mt-2 text-center text-sm text-gray-600">
                 Already have an account?
-                <a href="{% url 'login' %}" class="font-medium text-blue-600 hover:text-blue-500">
+                <a href="{% url 'login' %}" class="font-medium text-primary-600 hover:text-primary-500">
                     Sign in
                 </a>
             </p>
@@ -52,7 +53,7 @@
                 </p>
                 <div class="mt-6">
                     <a href="{% url 'login' %}" 
-                       class="flex w-full justify-center rounded-lg border border-gray-300 bg-white py-2 px-4 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2">
+                       class="flex w-full justify-center rounded-lg border border-gray-300 bg-white py-2 px-4 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2">
                         Back to Sign In
                     </a>
                 </div>
@@ -81,7 +82,7 @@
                                    type="email" 
                                    x-model="email"
                                    required
-                                   class="block w-full appearance-none rounded-lg border border-gray-300 px-3 py-2 shadow-sm placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-blue-500 sm:text-sm">
+                                   class="block w-full appearance-none rounded-lg border border-gray-300 px-3 py-2 shadow-sm placeholder-gray-400 focus:border-primary-500 focus:outline-none focus:ring-primary-500 sm:text-sm">
                         </div>
                     </div>
 
@@ -95,7 +96,7 @@
                                    type="text" 
                                    x-model="username"
                                    required
-                                   class="block w-full appearance-none rounded-lg border border-gray-300 px-3 py-2 shadow-sm placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-blue-500 sm:text-sm">
+                                   class="block w-full appearance-none rounded-lg border border-gray-300 px-3 py-2 shadow-sm placeholder-gray-400 focus:border-primary-500 focus:outline-none focus:ring-primary-500 sm:text-sm">
                         </div>
                     </div>
 
@@ -110,7 +111,7 @@
                                    x-model="password"
                                    required
                                    minlength="8"
-                                   class="block w-full appearance-none rounded-lg border border-gray-300 px-3 py-2 shadow-sm placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-blue-500 sm:text-sm">
+                                   class="block w-full appearance-none rounded-lg border border-gray-300 px-3 py-2 shadow-sm placeholder-gray-400 focus:border-primary-500 focus:outline-none focus:ring-primary-500 sm:text-sm">
                         </div>
                         <p class="mt-1 text-xs text-gray-500">Minimum 8 characters</p>
                     </div>
@@ -125,14 +126,14 @@
                                    type="password" 
                                    x-model="passwordConfirm"
                                    required
-                                   class="block w-full appearance-none rounded-lg border border-gray-300 px-3 py-2 shadow-sm placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-blue-500 sm:text-sm">
+                                   class="block w-full appearance-none rounded-lg border border-gray-300 px-3 py-2 shadow-sm placeholder-gray-400 focus:border-primary-500 focus:outline-none focus:ring-primary-500 sm:text-sm">
                         </div>
                     </div>
 
                     <div>
                         <button type="submit" 
                                 :disabled="loading"
-                                class="flex w-full justify-center rounded-lg border border-transparent bg-blue-600 py-2 px-4 text-sm font-medium text-white shadow-sm hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed">
+                                class="flex w-full justify-center rounded-lg border border-transparent bg-primary-600 py-2 px-4 text-sm font-medium text-white shadow-sm hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed">
                             <span x-show="!loading">Create account</span>
                             <span x-show="loading" class="flex items-center gap-2">
                                 <svg class="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24">

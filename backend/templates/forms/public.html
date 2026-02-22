@@ -265,6 +265,7 @@
     <title>{{ form.title }}</title>
     <link rel="icon" type="image/x-icon" href="{% static 'favicon.ico' %}">
     <script src="https://cdn.tailwindcss.com"></script>
+    <script>tailwind.config={theme:{extend:{colors:{primary:{50:"#e6f3ff",100:"#cce7ff",200:"#99cfff",300:"#66b8ff",400:"#33a0ff",500:"#1a94ff",600:"#0080ff",700:"#0066cc",800:"#004d99",900:"#003366"}}}}}</script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
     <!-- Signature Pad for signature questions -->
     <script src="https://cdn.jsdelivr.net/npm/signature_pad@4.1.7/dist/signature_pad.umd.min.js"></script>
@@ -447,8 +448,8 @@
          class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm pointer-events-auto">
         <div class="bg-white rounded-xl shadow-2xl max-w-md w-full p-6 question-enter">
             <div class="text-center mb-6">
-                <div class="w-14 h-14 mx-auto mb-4 rounded-full flex items-center justify-center bg-blue-100">
-                    <svg class="w-7 h-7 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <div class="w-14 h-14 mx-auto mb-4 rounded-full flex items-center justify-center bg-primary-100">
+                    <svg class="w-7 h-7 text-primary-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
                     </svg>
                 </div>
@@ -3206,7 +3207,7 @@ function publicForm(formId, mode, formSlug) {
                     // Add restriction help
                     const restrictionHelp = this.getDateRestrictionHelp(q.config || {});
                     if (restrictionHelp) {
-                        dateHelp += `<p class="mt-1 text-sm text-blue-600">${restrictionHelp}</p>`;
+                        dateHelp += `<p class="mt-1 text-sm text-primary-600">${restrictionHelp}</p>`;
                     }
                     
                     // Add min/max help
@@ -3385,7 +3386,7 @@ function publicForm(formId, mode, formSlug) {
                     const escapedValue = String(opt.value).replace(/'/g, "\\'");
                     return `
                     <label class="flex items-center gap-3 p-3 border border-gray-200 rounded-lg hover:bg-gray-50 cursor-pointer transition-colors"
-                           :class="answers[${q.id}] === '${escapedValue}' ? 'border-blue-500 bg-blue-50' : ''">
+                           :class="answers[${q.id}] === '${escapedValue}' ? 'border-primary-500 bg-primary-50' : ''">
                         <input type="radio" name="q_${q.id}" value="${opt.value}" 
                                x-model="answers[${q.id}]"
                                :checked="answers[${q.id}] === '${escapedValue}'"
@@ -3397,7 +3398,7 @@ function publicForm(formId, mode, formSlug) {
                 }).join('')}
                 ${allowOther ? `
                     <label class="flex items-start gap-3 p-3 border border-gray-200 rounded-lg hover:bg-gray-50 cursor-pointer transition-colors"
-                           :class="answers[${q.id}] === '__other__' ? 'border-blue-500 bg-blue-50' : ''">
+                           :class="answers[${q.id}] === '__other__' ? 'border-primary-500 bg-primary-50' : ''">
                         <input type="radio" name="q_${q.id}" value="__other__" 
                                x-model="answers[${q.id}]"
                                :checked="answers[${q.id}] === '__other__'"
@@ -3409,7 +3410,7 @@ function publicForm(formId, mode, formSlug) {
                                    x-model="answers['${q.id}_other_text']"
                                    @focus="answers[${q.id}] = '__other__'"
                                    placeholder="Please specify..."
-                                   class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                                   class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
                                    :disabled="answers[${q.id}] !== '__other__'">
                         </div>
                     </label>
@@ -3453,7 +3454,7 @@ function publicForm(formId, mode, formSlug) {
                                        }
                                    "
                                    placeholder="Please specify..."
-                                   class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                                   class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
                                    :disabled="!answers[${q.id}] || !answers[${q.id}].includes('__other__')">
                         </div>
                     </label>
@@ -3630,7 +3631,7 @@ function publicForm(formId, mode, formSlug) {
                                x-model="answers[${q.id}]" 
                                @change="delete errors[${q.id}]"
                                class="sr-only peer">
-                        <div class="border-2 rounded-lg overflow-hidden transition-all hover:border-blue-400 peer-checked:border-blue-600 peer-checked:ring-2 peer-checked:ring-blue-200 peer-checked:shadow-lg bg-white">
+                        <div class="border-2 rounded-lg overflow-hidden transition-all hover:border-primary-400 peer-checked:border-primary-600 peer-checked:ring-2 peer-checked:ring-primary-200 peer-checked:shadow-lg bg-white">
                             ${hasImage 
                                 ? `<img src="${opt.image_url}" alt="${opt.label}" class="w-full h-32 object-cover" onerror="this.parentElement.innerHTML='<div class=\\'w-full h-32 bg-gray-100 flex items-center justify-center\\'><svg class=\\'w-12 h-12 text-gray-400\\' fill=\\'none\\' stroke=\\'currentColor\\' viewBox=\\'0 0 24 24\\'><path stroke-linecap=\\'round\\' stroke-linejoin=\\'round\\' stroke-width=\\'2\\' d=\\'M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z\\'/></svg></div><div class=\\'p-2 text-center text-sm\\'>${opt.label}</div>';">` 
                                 : `<div class="w-full h-32 bg-gray-100 flex items-center justify-center border-b">
@@ -3642,7 +3643,7 @@ function publicForm(formId, mode, formSlug) {
                             <div class="p-2 text-center text-sm font-medium">${opt.label}</div>
                         </div>
                         <div class="absolute top-2 right-2 hidden peer-checked:block">
-                            <div class="bg-blue-600 text-white rounded-full p-1">
+                            <div class="bg-primary-600 text-white rounded-full p-1">
                                 <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
                                     <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
                                 </svg>
@@ -3774,7 +3775,7 @@ function publicForm(formId, mode, formSlug) {
                     Get Current Location
                 </button>
                 <button type="button" @click="showManual_${q.id} = !showManual_${q.id}" 
-                        class="text-sm text-blue-600 hover:text-blue-800 hover:underline">
+                        class="text-sm text-primary-600 hover:text-primary-800 hover:underline">
                     <span x-show="!showManual_${q.id}">Enter location manually</span>
                     <span x-show="showManual_${q.id}">Hide manual entry</span>
                 </button>
@@ -3986,7 +3987,7 @@ function publicForm(formId, mode, formSlug) {
                     return `<input type="text" x-model="answers[${q.id}]" @keydown.enter="nextQuestion()"
                             ${readonly}
                             placeholder="${q.config?.placeholder || 'Type your answer...'}"
-                            class="w-full text-xl px-0 py-4 border-0 border-b-2 border-gray-300 focus:border-blue-600 focus:ring-0 ${readonlyStyle}"
+                            class="w-full text-xl px-0 py-4 border-0 border-b-2 border-gray-300 focus:border-primary-600 focus:ring-0 ${readonlyStyle}"
                             autofocus>`;
                 
                 case 'text_long':
@@ -3995,7 +3996,7 @@ function publicForm(formId, mode, formSlug) {
                     return `<textarea x-model="answers[${q.id}]" rows="4"
                             ${readonlyTextLongConv}
                             placeholder="${q.config?.placeholder || 'Type your answer...'}"
-                            class="w-full text-lg px-4 py-3 border-2 border-gray-300 rounded-lg focus:border-blue-600 focus:ring-0 ${readonlyStyleTextLongConv}"></textarea>`;
+                            class="w-full text-lg px-4 py-3 border-2 border-gray-300 rounded-lg focus:border-primary-600 focus:ring-0 ${readonlyStyleTextLongConv}"></textarea>`;
                 
                 case 'radio':
                     return this.renderRadioConversational(q);
@@ -4014,7 +4015,7 @@ function publicForm(formId, mode, formSlug) {
                 ${options.map((opt, i) => `
                     <button type="button"
                             @click="answers[${q.id}] = '${opt.value}'; setTimeout(() => nextQuestion(), 300)"
-                            :class="answers[${q.id}] === '${opt.value}' ? 'border-blue-600 bg-blue-50' : 'border-gray-200 hover:border-gray-300'"
+                            :class="answers[${q.id}] === '${opt.value}' ? 'border-primary-600 bg-primary-50' : 'border-gray-200 hover:border-gray-300'"
                             class="w-full flex items-center gap-4 p-4 text-left border-2 rounded-lg transition-colors">
                         <span class="flex-shrink-0 w-8 h-8 flex items-center justify-center rounded bg-gray-100 text-sm font-medium">${String.fromCharCode(65 + i)}</span>
                         <span>${opt.label}</span>
@@ -4029,10 +4030,10 @@ function publicForm(formId, mode, formSlug) {
                 ${options.map((opt, i) => `
                     <button type="button"
                             @click="toggleCheckbox(${q.id}, '${opt.value}')"
-                            :class="answers[${q.id}]?.includes('${opt.value}') ? 'border-blue-600 bg-blue-50' : 'border-gray-200 hover:border-gray-300'"
+                            :class="answers[${q.id}]?.includes('${opt.value}') ? 'border-primary-600 bg-primary-50' : 'border-gray-200 hover:border-gray-300'"
                             class="w-full flex items-center gap-4 p-4 text-left border-2 rounded-lg transition-colors">
                         <span class="flex-shrink-0 w-6 h-6 flex items-center justify-center rounded border-2"
-                              :class="answers[${q.id}]?.includes('${opt.value}') ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300'">
+                              :class="answers[${q.id}]?.includes('${opt.value}') ? 'border-primary-600 bg-primary-600 text-white' : 'border-gray-300'">
                             <svg x-show="answers[${q.id}]?.includes('${opt.value}')" class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
                                 <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
                             </svg>
